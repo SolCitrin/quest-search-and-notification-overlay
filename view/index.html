@@ -38,6 +38,9 @@
         <span class="tab-gap"></span>
         <span class="tab-rule" aria-hidden="true"></span>
         <button type="button" class="chip tab" data-view="history" data-label="Notifications" title="Every notification of this game session, newest first: quest boxes and the game's own lines. Not saved: gone when the game closes">Notifications</button>
+        <span class="tab-rule" aria-hidden="true"></span>
+        <button type="button" class="chip tab tab-game" data-game="system" title="Close this and open the game's journal on System: save, load, settings and quit">System</button>
+        <button type="button" class="chip tab tab-game" data-game="stats" title="Close this and open the game's journal on General Stats">General Stats</button>
       </nav>
       <section id="scroll">
         <ul id="list"></ul>
@@ -55,8 +58,20 @@
       <span class="k-hist"><kbd>↑</kbd><kbd>↓</kbd> scroll</span>
       <span class="k-hist"><kbd>PgUp</kbd><kbd>PgDn</kbd> scroll a page</span>
       <span class="k-hist"><kbd>Home</kbd><kbd>End</kbd> top / bottom</span>
-      <span><kbd>Esc</kbd> close</span>
-      <span><kbd id="jkey">J</kbd> closes outside the search box</span>
+      <span class="k-key"><kbd>Esc</kbd> close</span>
+      <span class="k-key"><kbd id="jkey">J</kbd> closes outside the search box</span>
+      <span class="k-pad"><kbd>D-pad</kbd>/<kbd>LS</kbd> move</span>
+      <span class="k-pad"><kbd>A</kbd> track</span>
+      <span class="k-pad"><kbd>X</kbd> pin</span>
+      <span class="k-pad"><kbd>Y</kbd> map</span>
+      <span class="k-pad k-r3-hide"><kbd>R3</kbd> hide</span>
+      <span class="k-pad k-r3-unhide"><kbd>R3</kbd> unhide</span>
+      <span class="k-pad k-pad-hist"><kbd>LB</kbd><kbd>RB</kbd> tabs</span>
+      <span class="k-pad k-pad-hist"><kbd>LT</kbd><kbd>RT</kbd> page</span>
+      <span class="k-pad-hist"><kbd>D-pad</kbd>/<kbd>LS</kbd> scroll</span>
+      <span class="k-pad k-pad-hist"><kbd>Back</kbd> settings</span>
+      <span class="k-pad k-pad-hist"><kbd>B</kbd> or <kbd>Start</kbd> close</span>
+      <span class="k-pad k-pad-hist"><kbd>Hold Start</kbd> game menu</span>
     </footer>
   </main>
   <div id="toasts" class="toasts pos-1" aria-live="polite"></div>

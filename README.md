@@ -7,20 +7,28 @@ searchable quest overlay, and can show the game's top-left notifications as read
 or [Nexus Mods, mod 200828](https://www.nexusmods.com/skyrimspecialedition/mods/200828)
 
 ## Features
-- **Quest overlay (J):** every open quest with its objectives, place and journal text, grouped by type.
+- **Quest overlay (J, or Start on a controller):** every open quest with its objectives, place and journal text, grouped by type.
   - Search as you type.
   - Track (Enter), pin (P) and hide (H) quests, and show a quest on the world map (M).
-  - Tabs: Pinned, Nearby, Main, Side, Misc, Completed, Hidden and Notifications.
+  - Tabs: Pinned, Nearby, Main, Side, Misc, Completed, Hidden and Notifications, plus System and General Stats, which
+    open the game's own journal on that tab.
   - Pins and hidden quests are saved in the SKSE co-save.
+- **Controller support:** tap Start to open and close the overlay; hold Start for the game's pause menu. D-pad or
+  left stick: move a gold ring anywhere (list, tabs, Sort / Untrack all, search box, details) · A: press · B: back to
+  the list / close · X: pin · Y: show on map · R3: hide · LB / RB: walk the tabs · LT / RT: page up / down · right
+  stick: scroll the details · Back: settings. There is no on-screen keyboard: typing a search needs a keyboard.
 - **Quest boxes:** a box when a quest updates, and when you arrive at or leave a town with open objectives, or come
   near one.
 - **Game notifications as boxes (optional, off by default; switch it on in the Settings page, then restart):** the game's own top-left lines ("Gold added", "Autosaving...") become
-  boxes in the same stack. The boxes wait while a menu or loading screen is open. Lines that the B612 notification
+  boxes in the same stack. The boxes wait while a menu, a loading screen or another mod's UI page (Prisma UI or Magelight UI) is open. Lines that the B612 notification
   manager handles are passed through to it.
 - **Notifications tab:** a history of everything that popped up in this game session, newest first, with times.
 - **Settings page** inside the overlay: position, style, scale, box time, max boxes, and more. Saved to
   `Documents/My Games/Skyrim Special Edition/SKSE/QuestSearchOverlay_Settings.ini`. Once you change anything there,
   that file overrides `QuestSearchOverlay.ini`; the page's Reset button goes back to the INI.
+- **TweenMenu Overhaul:** the installer can make its QUESTS entry open the overlay, or add a separate QUEST SEARCH
+  entry.
+- **For other mods:** the SKSE mod event `QSNO_OpenQuests` opens the overlay.
 
 ## Requirements
 - Skyrim **1.6.1170** or **1.7.104** (one DLL for both). These are the only supported versions.
@@ -31,8 +39,18 @@ or [Nexus Mods, mod 200828](https://www.nexusmods.com/skyrimspecialedition/mods/
 - **[Prisma UI](https://www.nexusmods.com/skyrimspecialedition/mods/148718) (required):** 1.4.1 or newer on 1.6.1170;
   1.5.0 or newer on 1.7.104 (Prisma UI's first build for 1.7). Tested with 1.4.1 and 1.5.1. Without it the J key
   opens nothing (the pause menu's Quests tab still works).
+- Optional: [TweenMenu Overhaul](https://www.nexusmods.com/skyrimspecialedition/mods/143275) 1.2.1 or newer.
 
-**A keyboard is needed to open the overlay.** On a controller the journal button opens the normal journal.
+**Keyboard or controller.** On a controller, Start (your Journal button) opens the overlay and holding it opens the
+game's pause menu; typing a search needs a keyboard. The controller layout is fixed and uses Xbox button names.
+PlayStation controllers should work through Steam Input (or DS4Windows). I don't have a PlayStation 5 controller to
+test with right now, but I can borrow one: if a PlayStation pad gives you trouble, please report it.
+
+## Installing
+Install the release zip with Mod Organizer 2 or Vortex; its installer asks one question, about TweenMenu Overhaul.
+Tested with Mod Organizer 2. Not tested with Vortex.
+By hand: copy `Core/` into `Data`, plus at most one of the two `TweenMenu Overhaul - …` folders (README.txt in the
+zip).
 
 ## Building
 Windows, Visual Studio 2022 (C++ desktop workload). Put the dependencies in `deps\`:
@@ -46,6 +64,8 @@ Windows, Visual Studio 2022 (C++ desktop workload). Put the dependencies in `dep
 | `deps\prisma\PrismaUI_API.h` | the API header from the Prisma UI SDK |
 
 Then run `powershell -File tools\Build.ps1`. The DLL and an MO2-ready folder land in `dist\`.
+`python -I tools/package_release.py` then builds the release zip with its FOMOD installer from that folder,
+`packaging/<version>/` (installer XML, README.txt) and `addons/tweenmenu-overhaul/` (the two TweenMenu option files).
 
 ## Licence
 Copyright (C) 2026 SolCitrin.

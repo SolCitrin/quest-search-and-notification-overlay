@@ -12,8 +12,9 @@ namespace QSO::Overlay
     // other mods while this is set (the page still receives typing through PrismaUI's own window hook).
     bool IsOpen() noexcept;
 
-    // Main thread only.
-    void Open();
+    // Main thread only. a_byPad: opened with the gamepad (1.1.0): the page starts with the list selected, not the
+    // search box, and shows pad button hints.
+    void Open(bool a_byPad = false);
     void Close(const char* a_reason);
 
     // A save was loaded or a new game started: the page forgets what it had seen (for its NEW badges).

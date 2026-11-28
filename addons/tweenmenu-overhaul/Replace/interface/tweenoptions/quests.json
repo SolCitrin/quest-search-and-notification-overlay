@@ -1,0 +1,7 @@
+{
+	"menuName": "QUESTS",
+	"papyrus_event": "QSNO_OpenQuests",
+	"icon": "scroll",
+	"category": "right",
+	"priority": 30
+}

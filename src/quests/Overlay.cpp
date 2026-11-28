@@ -194,6 +194,13 @@ namespace QSO::Overlay
                 ShowOnMap(text);
             } else if (text == "untrackall") {
                 UntrackAll();
+            } else if (text == "gamemenu:system" || text == "gamemenu:stats") {
+                // 1.1.0: the SYSTEM / GENERAL STATS entries: close, then the vanilla Journal Menu on that tab.
+                const bool system = text == "gamemenu:system";
+                Close(system ? "SYSTEM entry" : "GENERAL STATS entry");
+                SKSE::GetTaskInterface()->AddTask([system] {
+                    InputHook::OpenGameMenu(system ? 2 : 1, system ? "SYSTEM entry" : "GENERAL STATS entry");
+                });
             } else {
                 return false;
             }
@@ -219,7 +226,7 @@ namespace QSO::Overlay
 
     void CountBlocked(unsigned a_events) noexcept { blocked += a_events; }
 
-    void Open()
+    void Open(bool a_byPad)
     {
         static bool firstDump = true;
         const auto  snapshot = Quests::Read();
@@ -251,12 +258,13 @@ namespace QSO::Overlay
         // {"build":..,"journalKey":<DirectInput scan code>,"list":{"valid":..,"problem":..,"quests":[...]}}
         const auto& opt = Settings::Get();
         const auto  data = std::format(
-            R"({{"build":"{}","loadId":{},"journalKey":{},"options":{{"showCompleted":{},"rememberSearch":{},"maxObjectives":{}}},"settings":{},"captureHooked":{},"b612":{},"pins":{},"hidden":{},"list":{}}})",
+            R"({{"build":"{}","loadId":{},"journalKey":{},"options":{{"showCompleted":{},"rememberSearch":{},"maxObjectives":{}}},"settings":{},"captureHooked":{},"b612":{},"pins":{},"hidden":{},"pad":{},"gameMenu":{},"list":{}}})",
             QSO_VERSION_STRING, loadId, InputHook::CurrentJournalKey(), opt.showCompleted, opt.rememberSearch, opt.maxObjectives,
-            Settings::PageJson(), Boxes::CaptureHooked(), Boxes::B612Present(), Pins::Json(), Pins::HiddenJson(), Quests::ToJson(snapshot));
+            Settings::PageJson(), Boxes::CaptureHooked(), Boxes::B612Present(), Pins::Json(), Pins::HiddenJson(), a_byPad,
+            InputHook::GameMenuAvailable(), Quests::ToJson(snapshot));
         View::Call("qsoOpened", data);
-        logger::info("Overlay opened with {} quests ({} bytes of list data sent to the page).", snapshot.entries.size(),
-            data.size());
+        logger::info("Overlay opened{} with {} quests ({} bytes of list data sent to the page).", a_byPad ? " by the gamepad" : "",
+            snapshot.entries.size(), data.size());
     }
 
     void Close(const char* a_reason)

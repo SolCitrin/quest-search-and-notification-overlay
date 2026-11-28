@@ -2,6 +2,11 @@
 #include "Overlay.h"
 #include "QuestReader.h"
 #include "Settings.h"
+#include "View.h"
+
+#include <chrono>
+#include <thread>
+#include <unordered_map>
 
 namespace QSO::InputHook
 {
@@ -118,19 +123,427 @@ namespace QSO::InputHook
             return ui && ui->IsMenuOpen(RE::MapMenu::MENU_NAME);
         }
 
+        // ---- 1.1.0 gamepad ------------------------------------------------------------------------------------------
+        // The pad's Journal button (Start by default) opens and closes the overlay. While the overlay is open, every pad
+        // button and stick is kept from the game and turned into one page action (qsoPad). This works with any Prisma UI
+        // version: the page never reads the pad itself. Button codes are the XInput masks (RE::BSWin32GamepadDevice::Key).
+        constexpr std::uint32_t kPadUp = 0x0001, kPadDown = 0x0002, kPadLeft = 0x0004, kPadRight = 0x0008;
+        constexpr std::uint32_t kPadBack = 0x0020, kPadRightThumb = 0x0080;
+        constexpr std::uint32_t kPadLB = 0x0100, kPadRB = 0x0200, kPadLT = 0x0009, kPadRT = 0x000A;
+        constexpr std::uint32_t kPadA = 0x1000, kPadB = 0x2000, kPadX = 0x4000, kPadY = 0x8000;
+        constexpr float         kRepeatDelay = 0.4F;  // seconds held before a D-pad / trigger press repeats
+        constexpr float         kRepeatEvery = 0.1F;  // seconds between repeats
+        constexpr float         kStickOn = 0.5F;      // left stick: how far it must lean to count as a direction
+        constexpr float         kScrollDeadzone = 0.2F;
+
+        std::atomic<bool>          g_padSwallowing{ false };  // from a swallowed pad press (A that left the overlay) until its release
+        std::atomic<std::uint32_t> g_padSwallowCode{ 0 };
+        // 1.1.0 (pause fix): Start is the pad's pause menu too. A tap opens / closes the overlay, a hold of
+        // kHoldForGameMenu opens the vanilla Journal Menu (Quests / General Stats / System). Decided on the release, so
+        // neither the overlay nor the game sees half a press.
+        constexpr auto                        kHoldForGameMenu = std::chrono::milliseconds(500);
+        std::atomic<bool>                     g_startPending{ false };  // a swallowed Start press waiting for its release
+        std::atomic<std::uint32_t>            g_startCode{ 0 };
+        std::chrono::steady_clock::time_point g_startDownAt{};          // main thread only
+        std::atomic<int>                      g_journalTab{ -1 };       // tab to land on when the Journal Menu opens
+        std::atomic<bool>          g_lastInputPad{ false };   // the last button event came from the gamepad
+        std::atomic<bool>          g_openByPad{ false };      // the pending open came from the pad
+        std::atomic<bool>          g_padMatchLogged{ false };
+        std::atomic<bool>          g_pendingEventOpen{ false };  // a mod event asked to open; waiting for gameplay
+
+        // Main-thread state of the held D-pad / trigger buttons and the sticks (the input dispatch runs on the main
+        // thread).
+        std::unordered_map<std::uint32_t, float> g_lastRepeat;
+        int                                      g_leftDir = 0;
+        std::chrono::steady_clock::time_point    g_leftNext{};
+        std::chrono::steady_clock::time_point    g_rightNext{};
+
+        std::uint32_t PadKey(const RE::BSFixedString& a_userEvent, RE::ControlMap::InputContextID a_context)
+        {
+            const auto controlMap = RE::ControlMap::GetSingleton();
+            return controlMap ? controlMap->GetMappedKey(a_userEvent.c_str(), RE::INPUT_DEVICE::kGamepad, a_context) : 0xFF;
+        }
+
+        std::uint32_t PadKeyOr(const RE::BSFixedString& a_userEvent, RE::ControlMap::InputContextID a_context,
+            std::uint32_t a_fallback)
+        {
+            const auto code = PadKey(a_userEvent, a_context);
+            return code == 0xFF || code == 0 ? a_fallback : code;
+        }
+
+        // The pad's Journal binding in gameplay (on the map: the map row first).
+        std::uint32_t PadJournal(bool a_onMap)
+        {
+            const auto userEvents = RE::UserEvents::GetSingleton();
+            if (!userEvents) {
+                return 0xFF;
+            }
+            if (a_onMap) {
+                const auto code = PadKey(userEvents->journal, RE::ControlMap::InputContextID::kMap);
+                if (code != 0xFF && code != 0) {
+                    return code;
+                }
+            }
+            return PadKey(userEvents->journal, RE::ControlMap::InputContextID::kGameplay);
+        }
+
+        // Is this pad press the player's Journal binding? Prefer the user event the game filled in from the control
+        // map, so a combo such as B+Start (Wait in controller packs) is not taken; use the raw button only when the
+        // game left the event name empty.
+        bool IsPadJournal(const RE::ButtonEvent* a_button, bool a_onMap)
+        {
+            const auto userEvents = RE::UserEvents::GetSingleton();
+            if (!userEvents) {
+                return false;
+            }
+            const auto& name = a_button->QUserEvent();
+            if (!name.empty()) {
+                const bool match = name == userEvents->journal;
+                if (match && !g_padMatchLogged.exchange(true)) {
+                    logger::info("Gamepad: the Journal button (0x{:04X}) is recognised by its user event \"{}\".",
+                        a_button->GetIDCode(), name.c_str());
+                }
+                return match;
+            }
+            const auto code = PadJournal(a_onMap);
+            const bool match = code != 0xFF && code != 0 && a_button->GetIDCode() == code;
+            if (match && !g_padMatchLogged.exchange(true)) {
+                logger::info("Gamepad: the Journal button is recognised by its code 0x{:04X} (the game gave no user event).", code);
+            }
+            return match;
+        }
+
+        void SendPad(std::string a_action)
+        {
+            SKSE::GetTaskInterface()->AddTask([action = std::move(a_action)] {
+                if (Overlay::IsOpen()) {
+                    View::Call("qsoPad", action);
+                }
+            });
+        }
+
+        // ---- 1.1.0 (pause fix): the vanilla Journal Menu, opened the game's own way --------------------------------
+        // Found in the 1.7.104 exe (static read, 2026-11-28):
+        // - The game's Journal / Pause input handler calls OpenQuestsJournal (ID 53327; TweenMenu Overhaul calls it too)
+        //   with false for a keyboard / mouse Journal press and true for everything else (the pad's Start, Esc). It
+        //   sends "Journal Menu" kShow WITH a BSUIMessageData whose byte +0x20 is that flag (nothing if the journal is
+        //   already open: then it closes it; nothing while an application menu is up).
+        // - JournalMenu::ProcessMessage (kShow) does ALL its set-up only when the message has data: it calls the page's
+        //   RestoreSavedSettings(flag ? savedTab : 0, tabsDisabled). A bare kShow (1.1.0-rc2) skipped that: no tab
+        //   chosen, every tab lit, no pad focus.
+        // - savedTab is the game global ID 406697 (uint32): written only by the page's RememberCurrentTabIndex callback
+        //   (ID 53321) and read only there. 0 Quests, 1 General Stats, 2 System; the page clamps it.
+        // So: a hold of Start = OpenQuestsJournal(true), exactly the pad's vanilla path; General Stats / System = write
+        // savedTab first, then the same call, so the game itself opens on that tab.
+        // rc9 (review S2): both IDs are looked up once, at kDataLoaded, without REL::ID: CommonLib's REL::ID ends the
+        // game (report_and_fail) when an ID is missing from the Address Library, and nothing can catch that. A game
+        // version that lacks either one gets no game-menu feature (hold Start acts as a tap; the page hides System /
+        // General Stats) instead of a crash on the first press.
+        constexpr std::uint64_t kOpenJournalID = 53327;  // OpenQuestsJournal(bool)
+        constexpr std::uint64_t kSavedTabID = 406697;    // the journal's saved tab (uint32)
+        std::uintptr_t          g_openJournalAddr = 0;
+        std::uint32_t*          g_savedTabAddr = nullptr;
+        std::atomic<bool>       g_gameMenuOk{ false };
+
+        void ResolveGameMenu()
+        {
+            std::uint64_t openOff = 0;
+            std::uint64_t tabOff = 0;
+            {
+                const REL::Offset2ID ids;  // every (ID, offset) the loaded Address Library has; never fatal
+                for (const auto& m : ids) {
+                    if (m.id == kOpenJournalID) {
+                        openOff = m.offset;
+                    } else if (m.id == kSavedTabID) {
+                        tabOff = m.offset;
+                    }
+                }
+            }
+            if (openOff == 0 || tabOff == 0) {
+                logger::warn("Game menu: Address Library ID {} or {} is missing on this game version; hold Start acts as "
+                             "a tap and the System / General Stats entries are hidden.",
+                    kOpenJournalID, kSavedTabID);
+                return;
+            }
+            const auto base = REL::Module::get().base();
+            g_openJournalAddr = base + static_cast<std::uintptr_t>(openOff);
+            g_savedTabAddr = reinterpret_cast<std::uint32_t*>(base + static_cast<std::uintptr_t>(tabOff));
+            g_gameMenuOk = true;
+            logger::info("Game menu: OpenQuestsJournal at SkyrimSE+{:X}, saved tab at SkyrimSE+{:X}.", openOff, tabOff);
+        }
+
+        void GameOpenJournal(bool a_savedTab)
+        {
+            using func_t = void(bool);
+            reinterpret_cast<func_t*>(g_openJournalAddr)(a_savedTab);
+        }
+
+        std::uint32_t* SavedJournalTab() { return g_savedTabAddr; }
+
+        // Read only, for the test log: which tab the journal page shows once the game has restored it.
+        void LogJournalTab(int a_wanted, int a_tries)
+        {
+            const auto ui = RE::UI::GetSingleton();
+            const auto menu = ui ? ui->GetMenu(RE::JournalMenu::MENU_NAME) : nullptr;
+            if (!menu) {
+                return;
+            }
+            RE::GFxValue journal, current;
+            if (menu->uiMovie && menu->uiMovie->GetVariable(&journal, "_root.QuestJournalFader.Menu_mc") &&
+                journal.IsObject() && journal.GetMember("iCurrentTab", &current) && current.IsNumber()) {
+                const int tab = static_cast<int>(current.GetNumber());
+                if (tab == a_wanted) {
+                    logger::info("Journal Menu: opened on tab {} as asked.", tab);
+                } else {
+                    logger::warn("Journal Menu: opened on tab {}, not tab {}.", tab, a_wanted);
+                }
+                return;
+            }
+            if (a_tries <= 0) {
+                logger::warn("Journal Menu: the page never reported its tab.");
+                return;
+            }
+            std::thread([a_wanted, a_tries] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(33));
+                SKSE::GetTaskInterface()->AddTask([a_wanted, a_tries] { LogJournalTab(a_wanted, a_tries - 1); });
+            }).detach();
+        }
+
+        // Opens the vanilla Journal Menu the game's own way, on a_tab (1 General Stats, 2 System; -1: the saved tab, as
+        // the pad's Start does). Waits until the overlay's own menu is gone and the game is back in gameplay or on the
+        // map (checks every 50 ms, up to 2 s), because the game's call does nothing while another menu blocks it. Main
+        // thread.
+        void OpenJournal(int a_tab, const char* a_reason, int a_tries = 40)
+        {
+            const auto ui = RE::UI::GetSingleton();
+            if (!ui || !g_gameMenuOk) {  // rc9: never call an unresolved address
+                return;
+            }
+            if (ui->IsMenuOpen(RE::JournalMenu::MENU_NAME)) {
+                logger::info("Journal Menu: already open ({}); left alone.", a_reason);  // the game's call would close it
+                return;
+            }
+            if (Overlay::IsOpen() || !(InGameplay() || InMap())) {
+                if (a_tries <= 0) {
+                    logger::warn("Journal Menu not opened ({}): the game did not return to gameplay or the map within 2 s.",
+                        a_reason);
+                    return;
+                }
+                std::thread([a_tab, a_reason, a_tries] {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    SKSE::GetTaskInterface()->AddTask([a_tab, a_reason, a_tries] { OpenJournal(a_tab, a_reason, a_tries - 1); });
+                }).detach();
+                return;
+            }
+            static constexpr const char* names[] = { "Quests", "General Stats", "System" };
+            if (a_tab >= 0 && a_tab <= 2) {
+                *SavedJournalTab() = static_cast<std::uint32_t>(a_tab);
+                g_journalTab = a_tab;
+            }
+            logger::info("Opening the vanilla Journal Menu the game's way ({}){}{}.", a_reason,
+                a_tab >= 0 && a_tab <= 2 ? " on " : " on its saved tab", a_tab >= 0 && a_tab <= 2 ? names[a_tab] : "");
+            GameOpenJournal(true);
+        }
+
+        // The Start press decided on its release: true = it was held long enough for the game menu.
+        // rc9: without the game-menu functions a hold counts as a tap.
+        bool StartWasHeld() { return g_gameMenuOk && std::chrono::steady_clock::now() - g_startDownAt >= kHoldForGameMenu; }
+
+        // A press: true on the first frame; with a_repeats, again every kRepeatEvery once held kRepeatDelay.
+        bool Fires(const RE::ButtonEvent* a_button, bool a_repeats)
+        {
+            const auto code = a_button->GetIDCode();
+            if (a_button->IsDown()) {
+                g_lastRepeat[code] = 0.0F;
+                return true;
+            }
+            if (!a_repeats || !a_button->IsHeld()) {
+                return false;
+            }
+            const float held = a_button->HeldDuration();
+            float&      last = g_lastRepeat[code];
+            if (held >= kRepeatDelay && held - last >= kRepeatEvery) {
+                last = held;
+                return true;
+            }
+            return false;
+        }
+
+        // A pad button while the overlay is open (the event is already kept from the game).
+        void PadButton(const RE::ButtonEvent* a_button)
+        {
+            const auto userEvents = RE::UserEvents::GetSingleton();
+            if (!userEvents) {
+                return;
+            }
+            const auto code = a_button->GetIDCode();
+            if (code == PadJournal(MapOpen()) || (g_startPending && code == g_startCode)) {
+                // Start: a tap closes the overlay, a hold closes it and opens the game menu (decided on the release).
+                if (a_button->IsDown()) {
+                    g_startCode = code;
+                    g_startDownAt = std::chrono::steady_clock::now();
+                    g_startPending = true;
+                } else if (g_startPending && !a_button->IsPressed()) {
+                    g_startPending = false;
+                    if (StartWasHeld()) {
+                        SKSE::GetTaskInterface()->AddTask([] {
+                            Overlay::Close("gamepad: Start held");
+                            OpenJournal(-1, "gamepad: Start held in the overlay");
+                        });
+                    } else {
+                        SKSE::GetTaskInterface()->AddTask([] { Overlay::Close("gamepad Journal button"); });
+                    }
+                }
+                return;
+            }
+            const auto accept = PadKeyOr(userEvents->accept, RE::ControlMap::InputContextID::kMenuMode, kPadA);
+            const auto cancel = PadKeyOr(userEvents->cancel, RE::ControlMap::InputContextID::kMenuMode, kPadB);
+            if (code == cancel) {
+                if (a_button->IsDown()) {
+                    SendPad("cancel");
+                }
+                return;
+            }
+            if (code == accept) {
+                if (a_button->IsDown()) {
+                    // If this A leaves the overlay (a SYSTEM / GENERAL STATS entry opens the journal), its release
+                    // must not reach the journal: keep the rest of this press.
+                    g_padSwallowCode = code;
+                    g_padSwallowing = true;
+                    SendPad("accept");
+                }
+                return;
+            }
+            const char* action = nullptr;
+            bool        repeats = false;
+            switch (code) {
+            case kPadUp: action = "up"; repeats = true; break;
+            case kPadDown: action = "down"; repeats = true; break;
+            case kPadLeft: action = "left"; repeats = true; break;
+            case kPadRight: action = "right"; repeats = true; break;
+            case kPadLT: action = "pageUp"; repeats = true; break;
+            case kPadRT: action = "pageDown"; repeats = true; break;
+            case kPadLB: action = "tabPrev"; break;
+            case kPadRB: action = "tabNext"; break;
+            case kPadX: action = "pin"; break;
+            case kPadY: action = "map"; break;
+            case kPadRightThumb: action = "hide"; break;
+            case kPadBack: action = "settings"; break;
+            default: break;
+            }
+            if (action && Fires(a_button, repeats)) {
+                SendPad(action);
+            }
+        }
+
+        // A stick while the overlay is open. Left: up/down/left/right with the same repeat as the D-pad. Right: scrolls
+        // the details pane (rate-limited; the page scrolls by the amount sent).
+        void PadStick(const RE::ThumbstickEvent* a_stick)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            if (a_stick->GetIDCode() == RE::ThumbstickEvent::InputType::kLeftThumbstick) {
+                const float x = a_stick->xValue;
+                const float y = a_stick->yValue;
+                int         dir = 0;
+                if (y > kStickOn) {
+                    dir = 1;
+                } else if (y < -kStickOn) {
+                    dir = 2;
+                } else if (x < -kStickOn) {
+                    dir = 3;
+                } else if (x > kStickOn) {
+                    dir = 4;
+                }
+                if (dir == 0) {
+                    g_leftDir = 0;
+                    return;
+                }
+                static constexpr const char* names[] = { "", "up", "down", "left", "right" };
+                if (dir != g_leftDir) {
+                    g_leftDir = dir;
+                    g_leftNext = now + std::chrono::milliseconds(400);
+                    SendPad(names[dir]);
+                } else if (now >= g_leftNext) {
+                    g_leftNext = now + std::chrono::milliseconds(100);
+                    SendPad(names[dir]);
+                }
+            } else if (a_stick->GetIDCode() == RE::ThumbstickEvent::InputType::kRightThumbstick) {
+                const float y = a_stick->yValue;
+                if ((y > kScrollDeadzone || y < -kScrollDeadzone) && now >= g_rightNext) {
+                    g_rightNext = now + std::chrono::milliseconds(33);
+                    SendPad(std::format("scroll:{}", static_cast<int>(-y * 40.0F)));
+                }
+            }
+        }
+
+        // 1.1.0: another mod (TweenMenu Overhaul's Quests entry, an MCM hotkey, Wheeler...) asked to open the overlay
+        // with the mod event kOpenEvent. TweenMenu Overhaul closes its menu first (asynchronously), so wait until the
+        // game is back in gameplay (or on the map), checking every 100 ms for up to 2 s.
+        constexpr std::string_view kOpenEvent = "QSNO_OpenQuests";
+
+        void OpenFromEvent(int a_tries)
+        {
+            if (Overlay::IsOpen()) {
+                g_pendingEventOpen = false;
+                return;
+            }
+            const auto ui = RE::UI::GetSingleton();
+            const bool tween = ui && ui->IsMenuOpen(RE::TweenMenu::MENU_NAME);
+            if (!tween && (InGameplay() || InMap())) {
+                g_pendingEventOpen = false;
+                logger::info("Mod event {}: opening the overlay{}.", kOpenEvent, g_lastInputPad.load() ? " (last input: gamepad)" : "");
+                Overlay::Open(g_lastInputPad.load());
+                return;
+            }
+            if (a_tries <= 0) {
+                g_pendingEventOpen = false;
+                logger::warn("Mod event {}: not opened, the game did not return to gameplay or the map within 2 s.", kOpenEvent);
+                return;
+            }
+            std::thread([a_tries] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                SKSE::GetTaskInterface()->AddTask([a_tries] { OpenFromEvent(a_tries - 1); });
+            }).detach();
+        }
+
+        class ModEventSink : public RE::BSTEventSink<SKSE::ModCallbackEvent>
+        {
+        public:
+            static ModEventSink* GetSingleton()
+            {
+                static ModEventSink singleton;
+                return &singleton;
+            }
+
+            RE::BSEventNotifyControl ProcessEvent(const SKSE::ModCallbackEvent* a_event,
+                RE::BSTEventSource<SKSE::ModCallbackEvent>*) override
+            {
+                if (a_event && a_event->eventName == kOpenEvent && !g_pendingEventOpen.exchange(true)) {
+                    logger::info("Mod event {} received.", kOpenEvent);
+                    SKSE::GetTaskInterface()->AddTask([] { OpenFromEvent(20); });
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+
         void OnJournalKeyIntercepted()
         {
             const auto n = ++g_interceptCount;
             const bool onMap = g_lastOnMap.load();
-            logger::info("Overlay key (scan code 0x{:02X}, {}) pressed {} (#{}); the game did not see it.", TriggerKey(onMap),
-                Settings::Get().interceptJournalKey ? "the Journal binding" : "iHotkey", onMap ? "on the map" : "in gameplay", n);
+            if (g_openByPad.load()) {
+                logger::info("Overlay button (gamepad 0x{:04X}, the Journal binding) tapped {} (#{}); the game did not see it.",
+                    g_startCode.load(), onMap ? "on the map" : "in gameplay", n);
+            } else {
+                logger::info("Overlay key (scan code 0x{:02X}, {}) pressed {} (#{}); the game did not see it.", TriggerKey(onMap),
+                    Settings::Get().interceptJournalKey ? "the Journal binding" : "iHotkey", onMap ? "on the map" : "in gameplay", n);
+            }
             if (onMap && !g_mapKeysLogged.exchange(true)) {
                 logger::info("Journal key rows: map 0x{:02X}, gameplay 0x{:02X} (0xFF = unbound; on the map the map row "
                              "is used, the gameplay row only if the map row is unbound).",
                     JournalKeyIn(RE::ControlMap::InputContextID::kMap), JournalKeyIn(RE::ControlMap::InputContextID::kGameplay));
             }
             // Open the overlay (it also writes the quest list to the log).
-            Overlay::Open();
+            Overlay::Open(g_openByPad.load());
         }
 
         // Unlinks events the game must not see. Returns true if an intercept happened.
@@ -140,7 +553,8 @@ namespace QSO::InputHook
             const bool overlayOpen = Overlay::IsOpen();
             const auto gameKey = TriggerKey(false);
             const auto mapKey = Settings::Get().openOnMap ? TriggerKey(true) : 0xFFu;
-            if (!overlayOpen && gameKey == 0xFF && mapKey == 0xFF) {
+            const bool padOpens = Settings::Get().interceptJournalKey;  // the pad's Journal button follows the same switch
+            if (!overlayOpen && gameKey == 0xFF && mapKey == 0xFF && !padOpens && !g_padSwallowing) {
                 return false;
             }
             unsigned   blockedNow = 0;
@@ -150,12 +564,74 @@ namespace QSO::InputHook
             while (event) {
                 RE::InputEvent* const next = event->next;
                 bool                  drop = false;
+                const auto            type = event->GetEventType();
+                if (type == RE::INPUT_EVENT_TYPE::kButton) {
+                    g_lastInputPad = event->GetDevice() == RE::INPUT_DEVICE::kGamepad;
+                }
 
-                if (overlayOpen) {
+                if (overlayOpen && type == RE::INPUT_EVENT_TYPE::kButton && event->GetDevice() == RE::INPUT_DEVICE::kGamepad) {
+                    // 1.1.0: pad buttons are the overlay's while it is open.
+                    drop = true;
+                    ++blockedNow;
+                    const auto button = static_cast<RE::ButtonEvent*>(event);
+                    if (g_padSwallowing && button->GetIDCode() == g_padSwallowCode && !button->IsDown()) {
+                        if (!button->IsPressed()) {
+                            g_padSwallowing = false;  // the release of the press that opened the overlay
+                        }
+                    } else {
+                        PadButton(button);
+                    }
+                } else if (overlayOpen && type == RE::INPUT_EVENT_TYPE::kThumbstick) {
+                    drop = true;
+                    ++blockedNow;
+                    PadStick(static_cast<RE::ThumbstickEvent*>(event));
+                } else if (!overlayOpen && g_padSwallowing && type == RE::INPUT_EVENT_TYPE::kButton &&
+                           event->GetDevice() == RE::INPUT_DEVICE::kGamepad &&
+                           static_cast<RE::ButtonEvent*>(event)->GetIDCode() == g_padSwallowCode &&
+                           !static_cast<RE::ButtonEvent*>(event)->IsDown()) {
+                    // rc9 (review S3): the held / released rest of a pad press the overlay used (the A that opened
+                    // System / General Stats) is kept from the game whatever bInterceptJournalKey says.
+                    drop = true;
+                    if (!static_cast<RE::ButtonEvent*>(event)->IsPressed()) {
+                        g_padSwallowing = false;
+                    }
+                } else if (!overlayOpen && padOpens && type == RE::INPUT_EVENT_TYPE::kButton &&
+                           event->GetDevice() == RE::INPUT_DEVICE::kGamepad) {
+                    // 1.1.0: the pad's Journal button (Start) in gameplay and on the map: a tap opens the overlay, a
+                    // hold opens the vanilla Journal Menu (the pad's pause menu). The whole press is kept from the
+                    // game and decided on its release.
+                    const auto button = static_cast<RE::ButtonEvent*>(event);
+                    if (button->IsDown()) {
+                        const bool inGame = InGameplay();
+                        const bool onMap = !inGame && InMap();
+                        if ((inGame || onMap) && IsPadJournal(button, onMap)) {
+                            g_startCode = button->GetIDCode();
+                            g_startDownAt = std::chrono::steady_clock::now();
+                            g_startPending = true;
+                            drop = true;
+                        }
+                    } else if (g_startPending && button->GetIDCode() == g_startCode) {
+                        drop = true;  // held or released part of the Start press
+                        if (!button->IsPressed()) {
+                            g_startPending = false;
+                            const bool inGame = InGameplay();
+                            const bool onMap = !inGame && InMap();
+                            if (inGame || onMap) {
+                                if (StartWasHeld()) {
+                                    SKSE::GetTaskInterface()->AddTask(
+                                        [] { OpenJournal(-1, "gamepad: Start held"); });
+                                } else {
+                                    g_lastOnMap = onMap;
+                                    g_openByPad = true;
+                                    intercepted = true;
+                                }
+                            }
+                        }
+                    }
+                } else if (overlayOpen) {
                     // While the overlay is open, no keyboard event reaches the game, SKSE's Papyrus
                     // key events or any mod hooked inside us. The page still gets typing via PrismaUI's window hook.
                     // Mouse events pass: PrismaUI drives its cursor from them.
-                    const auto type = event->GetEventType();
                     if (type == RE::INPUT_EVENT_TYPE::kChar ||
                         (type == RE::INPUT_EVENT_TYPE::kButton && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard)) {
                         drop = true;
@@ -177,6 +653,7 @@ namespace QSO::InputHook
                             const bool onMap = !inGame && code == mapKey && InMap();
                             if (inGame || onMap) {
                                 g_lastOnMap = onMap;
+                                g_openByPad = false;
                                 g_swallowing = true;
                                 drop = true;
                                 intercepted = true;
@@ -239,6 +716,10 @@ namespace QSO::InputHook
             {
                 if (a_event && a_event->menuName == RE::JournalMenu::MENU_NAME) {
                     logger::info("Journal Menu {}.", a_event->opening ? "opened" : "closed");
+                    const int tab = g_journalTab.exchange(-1);
+                    if (a_event->opening && tab >= 0) {
+                        SKSE::GetTaskInterface()->AddTask([tab] { LogJournalTab(tab, 30); });  // log only, up to ~1 s
+                    }
                 } else if (a_event && a_event->menuName == RE::MapMenu::MENU_NAME) {
                     logger::info("Map Menu {}{}.", a_event->opening ? "opened" : "closed",
                         Overlay::IsOpen() ? " (the overlay is open)" : "");
@@ -270,10 +751,20 @@ namespace QSO::InputHook
 
     void RegisterMenuWatcher()
     {
+        ResolveGameMenu();  // rc9: the game-menu addresses, checked once
         if (const auto ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(MenuWatcher::GetSingleton());
+        }
+        // 1.1.0: other mods (TweenMenu Overhaul's Quests entry and anyone else) open the overlay with a mod event.
+        if (const auto modEvents = SKSE::GetModCallbackEventSource()) {
+            modEvents->AddEventSink(ModEventSink::GetSingleton());
+            logger::info("Listening for the mod event {} (opens the overlay).", kOpenEvent);
         }
     }
 
     std::uint32_t CurrentJournalKey() { return TriggerKey(Settings::Get().openOnMap && MapOpen()); }
+
+    void OpenGameMenu(int a_tab, const char* a_reason) { OpenJournal(a_tab, a_reason); }
+
+    bool GameMenuAvailable() { return g_gameMenuOk.load(); }
 }

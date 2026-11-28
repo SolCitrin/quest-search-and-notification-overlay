@@ -53,7 +53,8 @@ namespace QSO::Boxes
                 RE::LockpickingMenu::MENU_NAME, RE::CraftingMenu::MENU_NAME, RE::TrainingMenu::MENU_NAME,
                 RE::SleepWaitMenu::MENU_NAME, RE::MessageBoxMenu::MENU_NAME, RE::FavoritesMenu::MENU_NAME,
                 RE::LevelUpMenu::MENU_NAME, RE::RaceSexMenu::MENU_NAME, RE::MainMenu::MENU_NAME, RE::TutorialMenu::MENU_NAME,
-                "PrismaUI_FocusMenu"sv, "CustomMenu"sv };
+                "PrismaUI_FocusMenu"sv, "CustomMenu"sv,
+                "MagelightFocus"sv };  // 1.1.0: Magelight UI's focus menu (a Magelight page such as SkyrimNet's chat)
             if (a_name == RE::HUDMenu::MENU_NAME || a_name == RE::CursorMenu::MENU_NAME) {
                 return false;
             }

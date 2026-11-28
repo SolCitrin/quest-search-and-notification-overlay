@@ -398,6 +398,7 @@
     var words = tokens();
     columnsEl.classList.toggle('history-mode', single === 'history');
     panel.classList.toggle('history-on', single === 'history');  // 0.17.1: footer key hints
+    panel.classList.toggle('hidden-on', single === 'hidden');    // 1.1.0: "R3 unhide" on the Hidden tab
     var histShown = [];
     if (single === 'history') {
       visible = [];  // no quest rows: keyboard selection, Enter, P, H and M do nothing here
@@ -723,13 +724,17 @@
       });
       detail.appendChild(ul);
     }
-    var hint = textEl('p', 'd-hint', q.done && !q.tracked ? '' : (q.tracked ? 'Enter or click the quest: stop tracking' : 'Enter or click the quest: track'));
-    hint.textContent += (hint.textContent ? ' \u00b7 ' : '') + 'P or the star: ' + (q.pinned ? 'unpin' : 'pin') +
-      ' \u00b7 H: ' + (q.hidden ? 'unhide' : 'hide');
+    var pad = typeof padMode !== 'undefined' && padMode;  // 1.1.0: pad button names while the pad is in use
+    var trackText = q.tracked ? 'stop tracking' : 'track';
+    var hint = textEl('p', 'd-hint', q.done && !q.tracked ? '' : (pad ? 'A: ' + trackText : 'Enter or click the quest: ' + trackText));
+    hint.textContent += (hint.textContent ? ' \u00b7 ' : '') + (pad ? 'X: ' : 'P or the star: ') + (q.pinned ? 'unpin' : 'pin') +
+      ' \u00b7 ' + (pad ? 'R3: ' : 'H: ') + (q.hidden ? 'unhide' : 'hide');
     detail.appendChild(hint);
     if (!q.mapObjective && !q.done) {
       detail.appendChild(textEl('p', 'd-hint', 'Nothing to show on the map: no open objective has a marker (the vanilla journal has no Show on Map for it either).'));
     }
+
+    if (typeof padZone !== 'undefined' && padMode && padZone === 'detail') paintPadFocus();  // rebuilt: ring again
   }
 
   var columnsEl = document.getElementById('columns');
@@ -861,7 +866,27 @@
     panel.hidden = false;
     applyPause();
     render(true);
-    search.focus();
+    // rc9: "gameMenu":false = the plugin could not find the game's journal functions on this game version: no System /
+    // General Stats entries (and their line), no "Hold Start" hint.
+    // (An inline display style, because the stylesheet's display rules would override the hidden attribute.)
+    var gameMenuShow = data.gameMenu === false ? 'none' : '';
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs [data-game]'), function (b) {
+      b.style.display = gameMenuShow;
+      var rule = b.previousElementSibling;
+      if (rule && rule.classList.contains('tab-rule')) rule.style.display = gameMenuShow;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('footer kbd'), function (k) {
+      if (k.textContent === 'Hold Start') k.parentNode.style.display = gameMenuShow;
+    });
+    if (data.pad) {  // 1.1.0: opened with the pad: the list is selected (no typing on a pad), pad hints show
+      setPadMode(true);
+      search.blur();
+      if (single !== 'history') select(0);
+      paintPadFocus();
+    } else {
+      setPadMode(false);
+      search.focus();
+    }
   };
 
   function loadList(raw) {
@@ -1268,6 +1293,7 @@
     actions.appendChild(saved);
     settingsEl.appendChild(actions);
     settingsEl.appendChild(textEl('p', 's-hint', 'Quest Search and Notification Overlay. Saved in My Games\\Skyrim Special Edition\\SKSE\\QuestSearchOverlay_Settings.ini, for every profile and character. Esc: back to the quests.'));
+    if (padMode) paintPadFocus();  // 1.1.0: keep the pad focus ring after a re-render
   }
 
   function showSettings(on) {
@@ -1291,4 +1317,293 @@
     showSettings(!settingsOpen);
     if (!settingsOpen) search.focus();
   });
+
+  // ======== 1.1.0 gamepad ========
+  // The plugin reads the pad itself (so this works with every Prisma UI version) and calls qsoPad(action) with one of:
+  // up, down, left, right, pageUp, pageDown, tabPrev, tabNext, accept, cancel, pin, hide, map, settings, scroll:<px>.
+  // The pad's Journal button (close) is handled by the plugin. Pad hints show from the first pad action (or when the
+  // pad opened the overlay) until the keyboard or the mouse is used again.
+  // LB / RB (rc7): walk the tab column in its on-screen order, top to bottom (Pinned, Nearby, Main, Side, Misc, Completed,
+  // Hidden, Notifications, System, General Stats), wrapping at the ends. The ring lands on the tab. A view tab (Pinned,
+  // Nearby, Hidden, Notifications) also shows its view; Main / Side / Misc / Completed show the combined list (their
+  // on / off state is not changed; A toggles it); System and General Stats are only ringed (A opens the game's menu).
+  var padMode = false;
+  var padRow = 0;  // Settings page: the focused row and the control in it
+  var padCol = 0;
+  // 1.1.0 pad focus. Zones: the quest list ('list': the gold row, and a gold frame round the list), the tab column
+  // ('tabs'), the two buttons above the list ('top': Sort above the tab column, Untrack all above the list), the search
+  // box above them ('search') and the details pane ('detail': Pin, Hide, Show on map as one row, then the notes and
+  // the objectives' map buttons). Every arrow goes to what sits that way on screen; a move with nothing there does
+  // nothing and the ring stays. A presses the ringed control (the search box: the cursor goes in for typing); B brings
+  // the focus back to the list, and B on the list closes. X / Y / R3 / LB / RB / Back work from every zone.
+  var padZone = 'list';
+  var padAt = 0;
+  var lastTop = 0;  // the top button the search box was reached from (down goes back to it)
+
+  // a_later (rc9): rebuild the details pane later, through a_later(redo), so a mouse click that ended pad mode still
+  // lands on the details button under it (rebuilding at mousedown removed that button before the click).
+  function setPadMode(on, a_later) {
+    padMode = !!on;
+    padZone = 'list';
+    panel.classList.toggle('pad', padMode);
+    paintPadFocus();
+    if (!panel.hidden && !settingsOpen) {  // the details' button hints follow the device
+      if (a_later) a_later(function () { if (!padMode && !panel.hidden && !settingsOpen) renderDetail(tokens()); });
+      else renderDetail(tokens());
+    }
+  }
+
+  // The Settings page's controls, one array per row (a row's buttons sit side by side; up/down change rows).
+  function padRows() {
+    var rows = [];
+    var rowOf = [];
+    Array.prototype.forEach.call(settingsEl.querySelectorAll('button'), function (b) {
+      var owner = b.closest ? (b.closest('.s-row') || b.parentNode) : b.parentNode;
+      var at = rowOf.indexOf(owner);
+      if (at < 0) { rowOf.push(owner); rows.push([b]); } else rows[at].push(b);
+    });
+    return rows;
+  }
+
+  function shown(el) { return !!el && !el.hidden && el.offsetParent !== null; }
+
+  function zoneItems(zone) {
+    var els = [];
+    if (zone === 'tabs') els = document.querySelectorAll('#tabs button');
+    else if (zone === 'top') els = [sortButton, untrackButton];
+    else if (zone === 'search') els = [search];
+    else if (zone === 'detail') els = detail.querySelectorAll('button');
+    return Array.prototype.filter.call(els, shown);
+  }
+
+  // Keeps a ringed control inside its scrolling box (manual, like the list selection).
+  function keepInView(el, box) {
+    if (!box) return;
+    var r = el.getBoundingClientRect();
+    var b = box.getBoundingClientRect();
+    if (r.top < b.top) box.scrollTop -= b.top - r.top + 8;
+    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 8;
+  }
+
+  function paintPadFocus() {
+    Array.prototype.forEach.call(document.querySelectorAll('.pad-focus'), function (el) { el.classList.remove('pad-focus'); });
+    scroll.classList.toggle('pad-list', padMode && !settingsOpen && padZone === 'list');
+    if (!padMode) return;
+    if (settingsOpen) {
+      var rows = padRows();
+      if (!rows.length) return;
+      padRow = Math.max(0, Math.min(rows.length - 1, padRow));
+      padCol = Math.max(0, Math.min(rows[padRow].length - 1, padCol));
+      var el = rows[padRow][padCol];
+      el.classList.add('pad-focus');
+      keepInView(el, settingsEl);
+      return;
+    }
+    if (padZone === 'list') return;  // the gold frame and the gold row are the list's focus
+    var items = zoneItems(padZone);
+    if (!items.length) { padZone = 'list'; scroll.classList.add('pad-list'); return; }
+    padAt = Math.max(0, Math.min(items.length - 1, padAt));
+    items[padAt].classList.add('pad-focus');
+    keepInView(items[padAt], padZone === 'tabs' ? document.getElementById('tabs') : padZone === 'detail' ? detail : null);
+    if (padZone === 'detail' && padAt === 0) detail.scrollTop = 0;  // the first button: show the pane's top too
+  }
+
+  // a_at: the control to ring (-1: the lit tab for the column, else the first).
+  function enterZone(zone, a_at) {
+    var items = zoneItems(zone);
+    if (!items.length) return false;
+    padZone = zone;
+    padAt = a_at === undefined || a_at < 0 ? 0 : a_at;
+    if (zone === 'tabs' && (a_at === undefined || a_at < 0)) {  // the lit tab: the single view's, else the first combined tab
+      var lit = single ? document.querySelector('#tabs [data-view="' + single + '"]') : document.querySelector('#tabs [data-filter]');
+      var i = items.indexOf(lit);
+      if (i >= 0) padAt = i;
+    }
+    paintPadFocus();
+    return true;
+  }
+
+  // Focus back in the list: the gold frame, and a gold row (the first quest if none is selected yet).
+  function enterList() {
+    padZone = 'list';
+    if (single !== 'history' && selIndex() < 0 && visible.length) select(0);
+    paintPadFocus();
+  }
+
+  // The details pane: Pin, Hide and Show on map are one row (left / right), even when the pane is narrow enough to wrap
+  // Show on map onto its own line. Below them, top to bottom, the notes and letters, then the objectives' map
+  // buttons (up / down). Returns the index of the target in items, -1 for none, or -2 for "back to the list".
+  function isActionButton(el) {
+    return el.getAttribute('data-pin') !== null || el.getAttribute('data-hide') !== null || el.classList.contains('d-mapbutton');
+  }
+
+  function detailTarget(items, from, dir) {
+    var actions = items.filter(isActionButton);
+    var rest = items.filter(function (el) { return !isActionButton(el); });
+    var el = items[from];
+    var k = actions.indexOf(el);
+    if (k >= 0) {
+      if (dir === 'left') return k > 0 ? items.indexOf(actions[k - 1]) : -2;
+      if (dir === 'right') return k < actions.length - 1 ? items.indexOf(actions[k + 1]) : -1;
+      if (dir === 'down') return rest.length ? items.indexOf(rest[0]) : -1;
+      return -1;  // up: nothing above the row
+    }
+    var j = rest.indexOf(el);
+    if (dir === 'left') return -2;
+    if (dir === 'right') return -1;
+    if (dir === 'down') return j < rest.length - 1 ? items.indexOf(rest[j + 1]) : -1;
+    if (j > 0) return items.indexOf(rest[j - 1]);
+    return actions.length ? items.indexOf(actions[0]) : -1;  // up from the first note: back to Pin
+  }
+
+  // One pad action while a zone other than the list has the ring. Returns false to let the list handle it
+  // (the shortcuts, LB / RB, Back, the right stick).
+  function padZoneAction(action) {
+    var items = zoneItems(padZone);
+    if (!items.length) { enterList(); return false; }
+    padAt = Math.max(0, Math.min(items.length - 1, padAt));
+    if (action === 'cancel') { enterList(); return true; }
+    var move = action === 'up' || action === 'down' || action === 'left' || action === 'right';
+    if (padZone === 'search') {                                      // full width, above Sort and Untrack all
+      if (action === 'down') { padZone = 'top'; padAt = lastTop; }   // back to the button it came from
+      else if (action === 'accept') { enterList(); search.focus(); return true; }  // type on the keyboard; nothing opens
+      else if (!move) return false;
+    } else if (padZone === 'top') {                                  // Sort (over the tabs) | Untrack all (over the list)
+      if (action === 'down') { if (padAt === 0) enterZone('tabs', 0); else enterList(); return true; }
+      if (action === 'up') { lastTop = padAt; padZone = 'search'; padAt = 0; }
+      else if (action === 'left' && padAt > 0) padAt -= 1;
+      else if (action === 'right' && padAt < items.length - 1) padAt += 1;
+      else if (action === 'accept') return pressRinged();
+      else if (!move) return false;
+    } else if (padZone === 'tabs') {                                 // the column, top to bottom
+      if (action === 'right') { enterList(); return true; }          // the list sits to its right
+      if (action === 'up') { if (padAt === 0) { padZone = 'top'; padAt = 0; } else padAt -= 1; }
+      else if (action === 'down') { if (padAt < items.length - 1) padAt += 1; }
+      else if (action === 'pageUp') padAt = 0;
+      else if (action === 'pageDown') padAt = items.length - 1;
+      else if (action === 'accept') return pressRinged();
+      else if (!move) return false;
+    } else if (padZone === 'detail') {
+      if (move) {
+        var to = detailTarget(items, padAt, action);
+        if (to >= 0) padAt = to;
+        else if (to === -2) { enterList(); return true; }            // the list sits to its left
+      } else if (action === 'pageUp') padAt = 0;
+      else if (action === 'pageDown') padAt = items.length - 1;
+      else if (action === 'accept') return pressRinged();
+      else return false;
+    } else return false;
+    paintPadFocus();
+    return true;
+  }
+
+  // A on the ringed control: click it, then keep the ring where it was (the page may have re-rendered).
+  function pressRinged() {
+    paintPadFocus();
+    var el = document.querySelector('.pad-focus');
+    var zone = padZone;
+    var at = padAt;
+    if (el) el.click();
+    if (panel.hidden) return true;  // the control closed the overlay (show on map, a game-menu entry)
+    if (zone === 'tabs' && single !== 'history' && selIndex() < 0 && visible.length) select(0);
+    padZone = zone;
+    padAt = at;
+    paintPadFocus();
+    return true;
+  }
+
+  function padSettings(action) {
+    if (action === 'cancel' || action === 'settings') { showSettings(false); paintPadFocus(); return; }
+    var rows = padRows();
+    if (!rows.length) return;
+    if (action === 'up') { padRow -= 1; }
+    else if (action === 'down') { padRow += 1; }
+    else if (action === 'left') { padCol -= 1; }
+    else if (action === 'right') { padCol += 1; }
+    else if (action === 'pageUp' || action === 'tabPrev') { padRow = 0; padCol = 0; }
+    else if (action === 'pageDown' || action === 'tabNext') { padRow = rows.length - 1; padCol = 0; }
+    else if (action === 'accept') {
+      paintPadFocus();
+      var el = settingsEl.querySelector('.pad-focus');
+      if (el) el.click();  // the page re-renders; the focus stays on the same row and column
+    } else if (action.indexOf('scroll:') === 0) { settingsEl.scrollTop += Number(action.slice(7)) || 0; }
+    paintPadFocus();
+  }
+
+  // Where LB / RB stand now: the ringed tab, else the lit view's tab, else the first combined tab (Main).
+  function tabPos(items) {
+    if (padZone === 'tabs' && items[padAt]) return padAt;
+    var lit = single ? document.querySelector('#tabs [data-view="' + single + '"]') : document.querySelector('#tabs [data-filter]');
+    var at = items.indexOf(lit);
+    return at < 0 ? 0 : at;
+  }
+
+  function padTab(dir) {
+    var items = zoneItems('tabs');
+    if (!items.length) return;
+    var el = items[(tabPos(items) + dir + items.length) % items.length];
+    var view = el.getAttribute('data-view');
+    var target = el.getAttribute('data-filter') !== null ? '' : view;  // null: a game-menu entry, the view stays
+    if (target !== null && target !== single) {
+      single = target;
+      nearbyWanted = single === 'nearby';
+      if (single === 'history') { history = null; send('history'); }
+      selKey = '';
+      render(true);
+      if (single !== 'history' && visible.length) select(0);
+    }
+    var at = zoneItems('tabs').indexOf(el);  // the column can change while rendering (Nearby shows or hides)
+    enterZone('tabs', at < 0 ? 0 : at);
+  }
+
+  window.qsoPad = function (raw) {
+    var action = String(raw || '');
+    if (panel.hidden) return;
+    if (!padMode) setPadMode(true);
+    if (document.activeElement === search) search.blur();
+    if (settingsOpen) { padSettings(action); return; }
+    if (action.indexOf('scroll:') === 0) { detail.scrollTop += Number(action.slice(7)) || 0; return; }
+    if (action === 'tabPrev' || action === 'tabNext') { padTab(action === 'tabPrev' ? -1 : 1); return; }
+    if (padZone !== 'list' && padZoneAction(action)) return;
+    var hist = single === 'history';
+    var at = selIndex();
+    var quest = at >= 0 ? visible[at] : focusedQuest();
+    switch (action) {
+      case 'up':  // above the list: Untrack all
+        if (hist) { if (scroll.scrollTop <= 0) enterZone('top', 1); else scroll.scrollTop -= 60; }
+        else if (at <= 0) enterZone('top', 1);
+        else select(at - 1);
+        break;
+      case 'down': if (hist) scroll.scrollTop += 60; else if (visible.length) select(at + 1); break;
+      case 'left': enterZone('tabs'); break;
+      case 'right': if (!hist) enterZone('detail'); break;
+      case 'pageUp': if (hist) scroll.scrollTop -= scroll.clientHeight; else if (visible.length) select(Math.max(0, at - PAGE)); break;
+      case 'pageDown': if (hist) scroll.scrollTop += scroll.clientHeight; else if (visible.length) select(at < 0 ? 0 : at + PAGE); break;
+      case 'accept': if (!hist && visible.length) { if (at >= 0) toggleTrack(visible[at]); else select(0); } break;
+      case 'pin': if (!hist) togglePin(quest); break;
+      case 'hide': if (!hist) toggleHide(quest); break;
+      case 'map': if (!hist) showOnMap(quest); break;
+      case 'settings': padRow = 0; padCol = 0; showSettings(true); settingsEl.scrollTop = 0; paintPadFocus(); break;
+      case 'cancel': send('close'); break;
+      default: break;
+    }
+    paintPadFocus();
+  };
+
+  // 1.1.0: General Stats / System at the bottom of the tab column: the plugin closes the overlay and opens the game's
+  // own journal (its pause menu) on that tab. Shown for the keyboard too.
+  Array.prototype.forEach.call(document.querySelectorAll('#tabs [data-game]'), function (b) {
+    b.addEventListener('mousedown', function (event) { event.preventDefault(); });
+    b.addEventListener('click', function () { send('gamemenu:' + b.getAttribute('data-game')); });
+  });
+
+  // The keyboard or the mouse takes over again: key hints.
+  document.addEventListener('keydown', function () { if (padMode) setPadMode(false); }, true);
+  document.addEventListener('mousedown', function () {
+    if (padMode) setPadMode(false, function (redo) {  // after this press's click: wait for its mouseup, then one tick
+      var up = function () { document.removeEventListener('mouseup', up, true); setTimeout(redo, 0); };
+      document.addEventListener('mouseup', up, true);
+    });
+  }, true);
+  document.addEventListener('wheel', function () { if (padMode) setPadMode(false, function (redo) { setTimeout(redo, 0); }); }, true);
 })();

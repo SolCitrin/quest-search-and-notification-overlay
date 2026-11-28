@@ -139,6 +139,20 @@ kbd { border: 1px solid var(--line); padding: 0 0.28rem; margin-right: 0.15rem; 
 /* 0.17.1: the Notifications tab shows only the keys that work there */
 footer .k-hist, #panel.history-on footer .k-quest { display: none; }
 #panel.history-on footer .k-hist { display: inline; }
+/* 1.1.0 gamepad: pad hints while the pad is in use (k-pad: the quest list; k-pad-hist: the Notifications tab) */
+footer .k-pad, footer .k-pad-hist { display: none; }
+#panel.pad footer > span:not(.k-pad):not(.k-pad-hist) { display: none; }
+#panel.pad footer .k-pad { display: inline; }
+#panel.pad.history-on footer .k-pad { display: none; }
+#panel.pad.history-on footer .k-pad-hist { display: inline; }
+#panel.pad footer .k-r3-unhide, #panel.pad.hidden-on footer .k-r3-hide { display: none; }
+#panel.pad.hidden-on:not(.history-on) footer .k-r3-unhide { display: inline; }
+/* rc5: the ring is drawn inside the control, so a scrolling column or pane never clips it */
+.pad-focus { outline: 2px solid var(--gold); outline-offset: -2px; }
+/* the search box ringed by the pad looks as it does with keyboard focus, plus the ring */
+.search input.pad-focus { border-color: var(--gold); background: rgba(255, 255, 255, 0.07); outline: 2px solid var(--gold); outline-offset: -2px; }
+/* the quest list (or the Notifications list) has the pad's focus: a gold frame round it */
+#scroll.pad-list { outline: 2px solid var(--gold); outline-offset: -2px; box-shadow: 0 0 10px rgba(201, 169, 97, 0.35); border-radius: 3px; }
 .tag-here { color: #1a1612; background: var(--gold); border-color: var(--gold); }
 .tag-hold { color: var(--gold); border-color: rgba(201, 169, 97, 0.5); }
 

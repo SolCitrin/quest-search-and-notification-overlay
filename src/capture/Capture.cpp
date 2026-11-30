@@ -3,6 +3,9 @@
 #include "Boxes.h"
 #include "History.h"
 #include "Settings.h"
+#if QSO_PART_QUESTS
+#    include "Bounty.h"
+#endif
 
 #include <mutex>
 
@@ -219,7 +222,8 @@ namespace
         kBox,             // taken: vanilla does not show it, our box will
         kVanillaOff,      // [Capture] bEnabled=0 (switched off after startup): log only
         kVanillaB612,     // B612 claims it: vanilla + B612 handle it as without this capture
-        kVanillaNotReady  // our page is not loaded (yet): vanilla shows it
+        kVanillaNotReady, // our page is not loaded (yet): vanilla shows it
+        kBountyReplaced   // 1.3.0: the game's own bounty line; the bounty box says it instead (bNotifyBountyChange)
     };
 
     const char* FateName(Fate a_fate)
@@ -231,6 +235,8 @@ namespace
             return "vanilla-disabled";
         case Fate::kVanillaB612:
             return "vanilla-B612";
+        case Fate::kBountyReplaced:
+            return "bounty-replaced";
         default:
             return "vanilla-not-ready";
         }
@@ -251,7 +257,14 @@ namespace
         const bool        logItems = g_dumpB612.exchange(false);
 
         Fate fate;
-        if (!QSO::Settings::CaptureOn()) {
+#if QSO_PART_QUESTS
+        const bool bountyLine = QSO::Settings::BountyChangeOn() && QSO::Bounty::IsGameBountyLine(a_text);
+#else
+        const bool bountyLine = false;
+#endif
+        if (bountyLine) {
+            fate = Fate::kBountyReplaced;  // taken: no box either (the bounty box for the same change follows)
+        } else if (!QSO::Settings::CaptureOn()) {
             fate = Fate::kVanillaOff;
             if (logItems) {
                 QSO::B612::Claims(text, true);  // still list them: useful in the log
@@ -272,6 +285,9 @@ namespace
             !e.highBytes ? "ascii" : e.validUtf8 ? "utf8" : "NOT-utf8(cp1252?)", a_note ? a_note : "", e.text, FateName(fate));
 
         QSO::History::AddLine(seq, text, FateName(fate));  // 0.17.0: every line the hook sees, shown or not
+        if (fate == Fate::kBountyReplaced) {
+            return true;
+        }
         if (fate != Fate::kBox) {
             return false;
         }

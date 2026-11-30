@@ -10,6 +10,8 @@
 // qsoToast json, quest box: {"id":3,"pos":1,"secs":8,"scale":100,"max":5,"kind":"arrive|leave|near|updated",
 //   "head":"Here in Whiterun","quest":"Hunt and Gather","line":"Bring venison to Anoriath","where":"...","more":0,"key":"J"}
 // qsoToast json, game line: {"id":4,"pos":1,"secs":6,"scale":100,"max":5,"box":"game","fold":false,"text":"<raw line>"}
+// 1.3.0: quest boxes may also be "kind":"bounty" / "bounty-clear" (the bounty boxes: head, amount as "quest", "line").
+// 1.2.0: every box also has "theme": the colour preset id (iTheme), applied before the box is drawn (window.qsoTheme).
 // 0.17.0: every box also has "min": the player's "Min time on screen" in seconds (1-30, iMinBoxSeconds).
 // 0.17.0: ids are consecutive (the plugin numbers every box it sends). Boxes are shown in id order even if the calls
 //   arrive out of order (TESTING-0.16.1 A3: a 51-call burst showed "1, 6, 8, 10, +30 more ..." first, the plugin's log
@@ -303,6 +305,7 @@
   window.qsoToast = function (json) {
     var d;
     try { d = JSON.parse(json || '{}'); } catch (e) { send('log:bad qsoToast json'); return; }
+    if (d.theme !== undefined && typeof window.qsoTheme === 'function') window.qsoTheme(d.theme);  // 1.2.0: the preset
     var id = Number(d.id) || 0;
     lastId = Math.max(lastId, id);
     if (!id || id < nextId) {  // no id, or one we already gave up waiting for: show it now rather than never
@@ -325,5 +328,157 @@
   window.qsoBoxesPanel = function (open) {
     panelOpen = !!open;
     applyPause();
+  };
+})();
+
+// ===================== 1.2.0: colour presets (DESIGN-PRESETS.md) =====================
+// One copy for both pages (the J overlay and the notifications-only page load this file). A preset is two colours,
+// primary (bg: the panel) and secondary (acc: frame, ring, headings, selection, tags), plus optional ink / muted / warn,
+// a separate line colour (Solitude) and tint strengths (k). derive() turns it into every CSS token; qsoTheme(id) puts
+// the tokens on :root and on every .toasts element (an inline style beats boxes.css's own values).
+// id = the saved iTheme value: fixed for good (never reused or renumbered); the list order is the display order.
+(function () {
+  'use strict';
+
+  var GROUPS = ['Classic', 'Factions', 'Ruins and realms', 'Peoples', 'Holds', 'Other worlds', 'Accessibility'];
+  var PRESETS = [
+    { id: 0, g: 0, name: 'Thalmor', bg: '#0c0a08', acc: '#c9a961', ink: '#e8e0cc', muted: '#a39a86', warn: '#d08a6a' },
+    { id: 6, g: 0, name: 'Vanilla', bg: '#060606', acc: '#d9d9d9', ink: '#f4f4f4', muted: '#9c9c9c' },
+
+    { id: 1, g: 1, name: 'Stormcloak', bg: '#101a2c', acc: '#d9a877' },
+    { id: 2, g: 1, name: 'Empire', bg: '#2a0d0f', acc: '#f1ebe3' },
+    { id: 7, g: 1, name: 'Dark Brotherhood', bg: '#0a0606', acc: '#ff4d55' },
+    { id: 8, g: 1, name: 'Thieves Guild', bg: '#1b140e', acc: '#93ab7c' },
+    { id: 9, g: 1, name: 'College of Winterhold', bg: '#0f1229', acc: '#bdb6e2' },
+    { id: 10, g: 1, name: 'Companions', bg: '#1d1e20', acc: '#d3a27a' },
+    { id: 11, g: 1, name: 'Dawnguard', bg: '#20170f', acc: '#c3c7cd' },
+    { id: 12, g: 1, name: 'Volkihar', bg: '#0d070c', acc: '#ff4a78' },
+    { id: 13, g: 1, name: 'Greybeards', bg: '#26272a', acc: '#ecebe6' },
+    { id: 14, g: 1, name: 'Blades', bg: '#1e1e20', acc: '#e3956d' },
+
+    { id: 15, g: 2, name: 'Dwemer', bg: '#423412', acc: '#8fd8c8' },
+    { id: 16, g: 2, name: 'Daedric', bg: '#0a0605', acc: '#ec6431' },
+    { id: 17, g: 2, name: 'Nordic ruins', bg: '#1b2026', acc: '#a2d4ea' },
+
+    { id: 18, g: 3, name: 'Dragonborn', bg: '#1b1815', acc: '#f28c30' },
+    { id: 19, g: 3, name: 'Dunmer', bg: '#1c1a1a', acc: '#ff7b69' },
+    { id: 20, g: 3, name: 'Argonian', bg: '#0f1b13', acc: '#52c2b1' },
+    { id: 21, g: 3, name: 'Khajiit', bg: '#2a2217', acc: '#f2aa35', ink: '#f1e4c8' },
+    { id: 22, g: 3, name: 'Falmer', bg: '#161a1e', acc: '#abd1e8' },
+
+    { id: 23, g: 4, name: 'Whiterun', bg: '#1d1e16', acc: '#d6b44a', ink: '#e7e5d2' },
+    { id: 24, g: 4, name: 'Windhelm', bg: '#132a36', acc: '#efe5d2' },
+    { id: 25, g: 4, name: 'Solitude', bg: '#3a0b14', acc: '#c4bcb9', line: '#c22f3d', k: { line: 0.85, faint: 0.45, mid: 0.85, strong: 0.95 } },
+    { id: 26, g: 4, name: 'Markarth', bg: '#121a0c', acc: '#cfa93d' },
+
+    { id: 3, g: 5, name: 'Wasteland terminal', bg: '#030a04', acc: '#45ff7d', ink: '#b4f5c4' },
+    { id: 4, g: 5, name: 'Mojave', bg: '#0a0703', acc: '#ff9d2e', ink: '#ffdcae' },
+    { id: 5, g: 5, name: 'Frontier colony', bg: '#182029', acc: '#bcb07e' },
+
+    { id: 27, g: 6, name: 'High contrast', bg: '#000000', acc: '#ffd60a', ink: '#ffffff', muted: '#d8d8d8', warn: '#ff9f7a',
+      k: { alpha: 1, soft: 0.24, line: 0.7, faint: 0.4, mid: 0.8, strong: 0.85, field: 0.1, fieldHi: 0.16, hover: 0.12 } },
+    { id: 28, g: 6, name: 'Colour-blind safe', bg: '#0d1117', acc: '#56b4e9', ink: '#f2f2f2', warn: '#e69f00' }
+  ];
+  var BY_ID = {};
+  PRESETS.forEach(function (p) { BY_ID[p.id] = p; });
+
+  // ---- colour maths ----
+  function rgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  function pad2(v) { var t = Math.round(Math.max(0, Math.min(255, v))).toString(16); return t.length < 2 ? '0' + t : t; }
+  function hex(c) { return '#' + c.map(pad2).join(''); }
+  function mix(a, b, t) { var x = rgb(a), y = rgb(b); return hex([0, 1, 2].map(function (i) { return x[i] + (y[i] - x[i]) * t; })); }
+  function over(top, alpha, under) { return mix(under, top, alpha); }  // top at alpha over under
+  function rgba(h, a) { var c = rgb(h); return 'rgba(' + c[0] + ', ' + c[1] + ', ' + c[2] + ', ' + a + ')'; }
+  function lum(h) {
+    var c = rgb(h).map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function contrast(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function hue(h) {
+    var c = rgb(h).map(function (v) { return v / 255; });
+    var mx = Math.max.apply(0, c), mn = Math.min.apply(0, c), d = mx - mn;
+    if (!d) return -1;
+    var hh = mx === c[0] ? ((c[1] - c[2]) / d) % 6 : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+    return (hh * 60 + 360) % 360;
+  }
+  function sat(h) { var c = rgb(h); var mx = Math.max.apply(0, c), mn = Math.min.apply(0, c); return mx ? (mx - mn) / mx : 0; }
+  function hueGap(a, b) { var d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d); }
+
+  var K = { alpha: 0.94, soft: 0.14, line: 0.35, faint: 0.15, mid: 0.5, strong: 0.55, field: 0.05, fieldHi: 0.07, hover: 0.05 };
+  var WARNS = ['#d08a6a', '#e8c35e', '#8fb8ff'];  // terracotta, straw, sky: the first far enough in hue from the accent
+
+  // The lower contrast of fg over the panel with pure black and with pure white behind it (the worst backdrops).
+  function worst(fg, fgAlpha, panelBg, alpha, softOver) {
+    var lo = 99;
+    ['#000000', '#ffffff'].forEach(function (behind) {
+      var p = over(panelBg, alpha, behind);
+      if (softOver) p = over(softOver.c, softOver.a, p);
+      var f = fgAlpha < 1 ? over(fg, fgAlpha, p) : fg;
+      lo = Math.min(lo, contrast(f, p));
+    });
+    return lo;
+  }
+
+  // A preset -> every token. Guards lift a colour toward white in small steps until it passes the readability checks
+  // (none fires on the shipped presets; they are there in case a preset is ever added carelessly).
+  function derive(p) {
+    var k = {};
+    Object.keys(K).forEach(function (n) { k[n] = p.k && p.k[n] !== undefined ? p.k[n] : K[n]; });
+    var acc = p.acc, a = k.alpha, bg = p.bg, n = 0, fixes = [];
+    while (worst(acc, 1, bg, a, { c: acc, a: k.soft }) < 4.5 && n++ < 40) acc = mix(acc, '#ffffff', 0.04);
+    if (acc !== p.acc) fixes.push('accent');
+    var ink = p.ink || mix('#f0f0f0', acc, 0.15);
+    n = 0;
+    while (worst(ink, 1, bg, a, { c: acc, a: k.soft }) < 7 && n++ < 40) ink = mix(ink, '#ffffff', 0.1);
+    if (p.ink && ink !== p.ink) fixes.push('ink');
+    var mt = 0.33, muted = p.muted || mix(ink, bg, mt);
+    n = 0;
+    while (worst(muted, 1, bg, a, { c: acc, a: k.soft }) < 4.5 && n++ < 30) muted = p.muted ? mix(muted, '#ffffff', 0.05) : mix(ink, bg, (mt -= 0.02));
+    if (p.muted && muted !== p.muted) fixes.push('muted');
+    var warn = p.warn;
+    if (!warn) {
+      warn = WARNS[2];
+      for (var i = 0; i < WARNS.length; i++) {
+        if (sat(acc) < 0.25 || hueGap(WARNS[i], acc) >= 22) { warn = WARNS[i]; break; }
+      }
+    }
+    n = 0;
+    while (worst(warn, 1, bg, a) < 4.5 && n++ < 30) warn = mix(warn, '#ffffff', 0.05);
+    var lc = p.line || acc;  // borders and frames
+    var t = {
+      '--ink': ink, '--muted': muted, '--gold': acc, '--warn': warn,
+      '--panel': rgba(bg, a), '--panel-solid': rgba(bg, Math.max(a, 0.98)),
+      '--gold-soft': rgba(acc, k.soft), '--line': rgba(lc, k.line), '--line-faint': rgba(lc, k.faint),
+      '--line-mid': rgba(lc, k.mid), '--line-strong': rgba(lc, k.strong),
+      '--glow-lo': rgba(acc, 0.25), '--glow-hi': rgba(acc, 0.75), '--glow-tab': rgba(acc, 0.45), '--glow-tab-in': rgba(acc, 0.18),
+      '--on-gold': p.id === 0 ? '#12100c' : mix(bg, '#000000', 0.25),
+      '--field': rgba('#ffffff', k.field), '--field-hi': rgba('#ffffff', k.fieldHi), '--hover': rgba('#ffffff', k.hover)
+    };
+    var r = {
+      ink: worst(ink, 1, bg, a), inkSel: worst(ink, 1, bg, a, { c: acc, a: k.soft }),
+      muted: worst(muted, 1, bg, a), mutedSel: worst(muted, 1, bg, a, { c: acc, a: k.soft }),
+      hint: worst(muted, 0.75, bg, a), acc: worst(acc, 1, bg, a), accSel: worst(acc, 1, bg, a, { c: acc, a: k.soft }),
+      warn: worst(warn, 1, bg, a), onGold: contrast(t['--on-gold'], acc)
+    };
+    return { tokens: t, report: r, fixes: fixes, p: p };
+  }
+
+  var current = -1;
+  // Apply preset id (an unknown id = Thalmor). The same id again does nothing (no repaint for every box).
+  function apply(id) {
+    var p = BY_ID[Number(id)] || BY_ID[0];
+    if (p.id === current) return p.id;
+    current = p.id;
+    var d = derive(p);
+    var targets = [document.documentElement].concat(Array.prototype.slice.call(document.querySelectorAll('.toasts')));
+    targets.forEach(function (el) { Object.keys(d.tokens).forEach(function (name) { el.style.setProperty(name, d.tokens[name]); }); });
+    return p.id;
+  }
+
+  window.qsoTheme = function (id) { return apply(id); };
+  window.qsoThemes = {
+    GROUPS: GROUPS, PRESETS: PRESETS, BY_ID: BY_ID, derive: derive,
+    current: function () { return current < 0 ? 0 : current; },
+    order: function () { return PRESETS.map(function (p) { return p.id; }); }
   };
 })();

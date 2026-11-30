@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 // core (0.16.0): ONE box stack for every notification box, quest boxes (quests part) and game lines (capture part).
 // The hold rules apply to every box:
@@ -24,6 +26,9 @@ namespace QSO::Boxes
     bool PushQuest(std::string a_fields);
     // A game line the capture part took (raw Flash-HTML text). The hook already decided the page is ready.
     void PushLine(std::uint64_t a_seq, std::string a_text);
+    // 1.3.1, main thread: drops the WAITING quest boxes whose JSON starts with a_prefix (bounty boxes from a game that was
+    // just left). Boxes already on screen stay. Returns how many were dropped.
+    std::size_t DropHeldQuests(std::string_view a_prefix);
 
     // The J overlay opened / closed (the view is shown while it is open; boxes wait).
     void SetPanelOpen(bool a_open);

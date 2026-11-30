@@ -7,6 +7,7 @@
 #include "View.h"
 
 #if QSO_PART_QUESTS
+#    include "Bounty.h"
 #    include "InputHook.h"
 #    include "Nearby.h"
 #    include "Overlay.h"
@@ -52,10 +53,16 @@ namespace
             return;
         }
         switch (a_msg->type) {
+#if QSO_PART_QUESTS
+        case SKSE::MessagingInterface::kPreLoadGame:
+            QSO::Bounty::Pause("a save is loading");  // 1.3.1: also a load from the pause menu, in game
+            break;
+#endif
         case SKSE::MessagingInterface::kPostLoadGame:
         case SKSE::MessagingInterface::kNewGame:
 #if QSO_PART_QUESTS
             QSO::Overlay::OnGameLoaded();
+            QSO::Bounty::OnGameLoaded();  // 1.3.0: before Nearby, whose arrival check asks it
             QSO::Nearby::OnGameLoaded();
 #endif
             if (QSO::Boxes::CaptureHooked()) {
@@ -75,6 +82,7 @@ namespace
             QSO::InputHook::RegisterMenuWatcher();
             QSO::Overlay::Initialize();
             QSO::Nearby::Install();
+            QSO::Bounty::Install();  // 1.3.0: before the capture hook, which asks it about the game's bounty lines
 #endif
             // Hook here, not at plugin load: by now every plugin has done its load-time patching, so the byte check
             // sees the call site as the game will run it, and a site someone else already took makes us fall back.
@@ -91,7 +99,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version = REL::Version{ 1, 1, 0, 0 },
+    .Version = REL::Version{ 1, 3, 1, 0 },
     .Name = QSO_PLUGIN_NAME ""sv,
     .Author = "SolCitrin"sv,
     .StructCompatibility = SKSE::StructCompatibility::Independent,

@@ -1,7 +1,7 @@
 # Quest Search and Notification Overlay
 
 An SKSE plugin with a Prisma UI page for Skyrim (versions 1.6.1170 and 1.7.104). It replaces the J journal with a
-searchable quest overlay, and can show the game's top-left notifications as readable boxes that stay on screen.
+searchable quest overlay, and shows the game's top-left notifications as readable boxes that stay on screen.
 
 **Download:** [ModHold](https://modholdmods.com/g/skyrim-se/mods/2145/qsno-quest-search-and-notification-overlay)
 or [Nexus Mods, mod 200828](https://www.nexusmods.com/skyrimspecialedition/mods/200828)
@@ -17,13 +17,22 @@ or [Nexus Mods, mod 200828](https://www.nexusmods.com/skyrimspecialedition/mods/
   left stick: move a gold ring anywhere (list, tabs, Sort / Untrack all, search box, details) · A: press · B: back to
   the list / close · X: pin · Y: show on map · R3: hide · LB / RB: walk the tabs · LT / RT: page up / down · right
   stick: scroll the details · Back: settings. There is no on-screen keyboard: typing a search needs a keyboard.
+  The arrow keys move the same ring with a keyboard; pointing at a quest with the mouse previews it in the details pane.
 - **Quest boxes:** a box when a quest updates, and when you arrive at or leave a town with open objectives, or come
   near one.
-- **Game notifications as boxes (optional, off by default; switch it on in the Settings page, then restart):** the game's own top-left lines ("Gold added", "Autosaving...") become
-  boxes in the same stack. The boxes wait while a menu, a loading screen or another mod's UI page (Prisma UI or Magelight UI) is open. Lines that the B612 notification
+- **Game notifications as boxes (on by default; one switch on the Settings page turns them off):** the game's own
+  top-left lines ("Gold added", "Autosaving...") become boxes in the same stack. The boxes wait while a menu, a loading screen or another mod's UI page (Prisma UI or Magelight UI) is open. Lines that the B612 notification
   manager handles are passed through to it.
 - **Notifications tab:** a history of everything that popped up in this game session, newest first, with times.
-- **Settings page** inside the overlay: position, style, scale, box time, max boxes, and more. Saved to
+- **Colour presets:** 29 looks in 7 groups (Classic, Factions, Ruins and realms, Peoples, Holds, Other worlds,
+  Accessibility), on the Settings page under Look > Colours; the wheel, the arrow keys or the D-pad flick through
+  them live. Every preset keeps text readable (High contrast and Colour-blind safe included). The notification boxes
+  follow the preset. Saved as `iTheme` (`[Look]` in the INI; the ids never change).
+- **Bounty boxes:** arriving in a town of a hold where you are wanted shows your bounty in that hold, and every
+  change (a crime, a fine, jail, a quest) gets a box with the new amount. Works for mod holds with their own jail
+  too. Both are on the Settings page under Crime (`[Crime]` in the INI).
+- **Settings page** inside the overlay: colours, position, style, scale, box time, max boxes, crime (bounty
+  boxes), and more. Saved to
   `Documents/My Games/Skyrim Special Edition/SKSE/QuestSearchOverlay_Settings.ini`. Once you change anything there,
   that file overrides `QuestSearchOverlay.ini`; the page's Reset button goes back to the INI.
 - **TweenMenu Overhaul:** the installer can make its QUESTS entry open the overlay, or add a separate QUEST SEARCH

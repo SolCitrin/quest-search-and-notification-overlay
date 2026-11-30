@@ -14,6 +14,7 @@ html {
   --gold: #c9a961;
   --panel: rgba(12, 10, 8, 0.94);
   --line: rgba(201, 169, 97, 0.35);
+  --warn: #d08a6a;
   position: fixed;
   display: flex;
   flex-direction: column;
@@ -57,6 +58,13 @@ html {
 .b-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6em; font-size: 0.7em; letter-spacing: 0.12em;
   text-transform: uppercase; color: var(--gold); }
 .box.kind-leave .b-head { color: var(--muted); }
+/* 1.3.0 bounty boxes: frame edge and heading in the preset's --warn (each preset keeps it readable and apart from the
+   accent); a cleared bounty is good news: the normal accent edge and a muted heading. */
+.box.kind-bounty { border-left-color: var(--warn); }
+.toasts.pos-1 .box.kind-bounty, .toasts.pos-3 .box.kind-bounty, .toasts.pos-5 .box.kind-bounty { border-right-color: var(--warn); }
+.box.kind-bounty .b-head { color: var(--warn); }
+.box.kind-bounty .b-quest, .box.kind-bounty-clear .b-quest { font-weight: bold; }
+.box.kind-bounty-clear .b-head { color: var(--muted); }
 .b-key { border: 1px solid var(--line); padding: 0 0.35em; color: var(--ink); letter-spacing: 0; white-space: nowrap; }
 .b-quest { margin-top: 0.18em; font-size: 1.02em; color: var(--ink); line-height: 1.25; }
 .b-line { margin-top: 0.12em; font-size: 0.86em; color: var(--muted); line-height: 1.3; }

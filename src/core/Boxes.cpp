@@ -143,8 +143,8 @@ namespace QSO::Boxes
         void SendQuest(const std::string& a_fields)
         {
             const auto& o = Settings::Get();
-            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},{}}})", ++boxSeq, o.boxPosition,
-                                       o.boxSeconds, o.minBoxSeconds, o.boxScale, o.maxBoxes, a_fields));
+            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},{}}})", ++boxSeq,
+                                       o.boxPosition, o.boxSeconds, o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme, a_fields));
             pagePending = true;
         }
 
@@ -153,9 +153,9 @@ namespace QSO::Boxes
         void SendLine(const std::string& a_text, bool a_fold)
         {
             const auto& o = Settings::Get();
-            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"box":"game","fold":{},"text":{}}})",
-                                       ++boxSeq, o.boxPosition, o.lineSeconds, o.minBoxSeconds, o.boxScale, o.maxBoxes, a_fold ? "true" : "false",
-                                       JsonString(a_text)));
+            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"box":"game","fold":{},"text":{}}})",
+                                       ++boxSeq, o.boxPosition, o.lineSeconds, o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
+                                       a_fold ? "true" : "false", JsonString(a_text)));
             pagePending = true;
         }
 
@@ -311,6 +311,15 @@ namespace QSO::Boxes
     }
 
     void PushLine(std::uint64_t a_seq, std::string a_text) { Push(true, a_seq, std::move(a_text)); }
+
+    std::size_t DropHeldQuests(std::string_view a_prefix)
+    {
+        const auto n = std::erase_if(held, [&](const Held& h) { return !h.line && h.payload.starts_with(a_prefix); });
+        if (n) {
+            UpdateVisibility();
+        }
+        return n;
+    }
 
     void SetPanelOpen(bool a_open)
     {

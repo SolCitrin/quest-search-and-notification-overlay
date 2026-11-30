@@ -96,6 +96,8 @@ namespace QSO::Quests
     // cities have their own worldspace behind the gate, so an exterior spot in a top-level worldspace whose area is a
     // City counts only as the hold. Interiors (Dragonsreach) and the city's own worldspace still count as the city.
     Area AreaOf(RE::BGSLocation* a_location, const RE::TESObjectREFR* a_where = nullptr);
+    // 1.3.0: is this area (a location form ID) a city, town or settlement (where guards are)?
+    bool IsSettlementArea(std::uint32_t a_location);
 
     // 0.10.4: where a reference is "outdoors": its own position if it is in an exterior cell, otherwise the outside
     // door of its interior (found through the interior's load doors, up to a few rooms deep). The world is the

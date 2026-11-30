@@ -11,13 +11,22 @@ namespace QSO::Settings
         Values g_values;
         Values g_fromIni;  // what QuestSearchOverlay.ini alone says (for "Reset")
         std::atomic<bool> g_captureOn{ false };  // mirror of g_values.captureEnabled for the hook's thread
+        std::atomic<bool> g_bountyChangeOn{ true };  // 1.3.0: mirror of g_values.bountyChange for the hook's thread
 
-        void Mirror() { g_captureOn.store(g_values.captureEnabled); }
+        void Mirror()
+        {
+            g_captureOn.store(g_values.captureEnabled);
+            g_bountyChangeOn.store(g_values.bountyChange);
+        }
 
         // The keys the in-game Settings page may change (0.11.0), in the order they are written.
         constexpr const char* kPageKeys[] = { "bGroupHeadings", "bOpenOnMap", "bNotifyArrive", "bNotifyLeave", "bNotifyNearby", "bNotifyUpdates",
             "bNearbyIncludeMisc", "iNearbyRadius", "iNearbyCooldown", "iBoxStyle", "iBoxPosition", "iBoxSeconds", "iBoxScale",
-            "iMaxBoxes", "iMinBoxSeconds", "bCaptureEnabled", "iLineSeconds" };
+            "iMaxBoxes", "iMinBoxSeconds", "bCaptureEnabled", "iLineSeconds", "iTheme",
+            "bNotifyBountyArrive", "bNotifyBountyChange" };
+
+        // 1.2.0: the colour preset ids (boxes.js PRESETS; ids are fixed for good). Anything else falls back to 0, Thalmor.
+        constexpr long kThemeIds = 29;
 
         std::string Trim(std::string a_s)
         {
@@ -100,6 +109,19 @@ namespace QSO::Settings
                 a_v.captureVerbose = a_value != 0;
             } else if (a_key == "ilineseconds") {
                 a_v.lineSeconds = Clamp(a_value, 1, 60);
+            } else if (a_key == "itheme") {
+                if (a_value < 0 || a_value >= kThemeIds) {
+                    logger::warn("Settings: iTheme={} is not a known colour preset; using 0 (Thalmor).", a_value);
+                    a_v.theme = 0;
+                } else {
+                    a_v.theme = static_cast<int>(a_value);
+                }
+            } else if (a_key == "bnotifybountyarrive") {
+                a_v.bountyArrive = a_value != 0;
+            } else if (a_key == "bnotifybountychange") {
+                a_v.bountyChange = a_value != 0;
+            } else if (a_key == "ibountycostlogminutes") {
+                a_v.bountyLogMinutes = Clamp(a_value, 0, 240);
             } else {
                 return false;
             }
@@ -175,6 +197,9 @@ namespace QSO::Settings
             if (a_key == "iMinBoxSeconds") return a_v.minBoxSeconds;
             if (a_key == "bCaptureEnabled") return a_v.captureEnabled;
             if (a_key == "iLineSeconds") return a_v.lineSeconds;
+            if (a_key == "iTheme") return a_v.theme;
+            if (a_key == "bNotifyBountyArrive") return a_v.bountyArrive;
+            if (a_key == "bNotifyBountyChange") return a_v.bountyChange;
             return 0;
         }
 
@@ -211,10 +236,12 @@ namespace QSO::Settings
             logger::info("Settings ({}): bInterceptJournalKey={} bOpenOnMap={} bGroupHeadings={} iHotkey=0x{:02X} bShowCompleted={} bRememberSearch={} "
                          "iMaxObjectives={} bNotifyArrive={} bNotifyLeave={} bNotifyNearby={} iNearbyRadius={} "
                          "bNearbyIncludeMisc={} iNearbyCooldown={} bNotifyUpdates={} iBoxStyle={} iBoxPosition={} "
-                         "iBoxSeconds={} iBoxScale={} iMaxBoxes={} iMinBoxSeconds={} [Capture] bEnabled={} bCaptureVerbose={} iLineSeconds={}",
+                         "iBoxSeconds={} iBoxScale={} iMaxBoxes={} iMinBoxSeconds={} [Capture] bEnabled={} bCaptureVerbose={} iLineSeconds={} [Look] iTheme={} "
+                         "[Crime] bNotifyBountyArrive={} bNotifyBountyChange={} iBountyCostLogMinutes={}",
                 a_when, v.interceptJournalKey, v.openOnMap, v.groupHeadings, v.hotkey, v.showCompleted, v.rememberSearch, v.maxObjectives, v.notifyArrive,
                 v.notifyLeave, v.notifyNear, v.nearbyRadius, v.nearbyMisc, v.nearbyCooldown, v.notifyUpdates, v.boxStyle,
-                v.boxPosition, v.boxSeconds, v.boxScale, v.maxBoxes, v.minBoxSeconds, v.captureEnabled, v.captureVerbose, v.lineSeconds);
+                v.boxPosition, v.boxSeconds, v.boxScale, v.maxBoxes, v.minBoxSeconds, v.captureEnabled, v.captureVerbose, v.lineSeconds, v.theme,
+                v.bountyArrive, v.bountyChange, v.bountyLogMinutes);
         }
     }
 
@@ -234,6 +261,7 @@ namespace QSO::Settings
 
     const Values& Get() { return g_values; }
     bool          CaptureOn() noexcept { return g_captureOn.load(); }
+    bool          BountyChangeOn() noexcept { return g_bountyChangeOn.load(); }
 
     int ApplyFromPage(const std::string& a_text)
     {

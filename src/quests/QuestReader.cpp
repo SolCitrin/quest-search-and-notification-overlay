@@ -725,6 +725,8 @@ namespace QSO::Quests
         return a;
     }
 
+    bool IsSettlementArea(std::uint32_t a_location) { return IsSettlement(RE::TESForm::LookupByID<RE::BGSLocation>(a_location)); }
+
     Snapshot Read(bool a_quiet)
     {
         Snapshot snap;

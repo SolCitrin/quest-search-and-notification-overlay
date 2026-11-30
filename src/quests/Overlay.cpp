@@ -5,6 +5,7 @@
 #include "QuestReader.h"
 #include "Settings.h"
 
+#include "Bounty.h"
 #include "Boxes.h"
 #include "View.h"
 
@@ -170,12 +171,19 @@ namespace QSO::Overlay
                     RE::SendHUDMessage::ShowHUDMessage("Quest Search and Notification Overlay: test notification (vanilla style)");
                 }
             }
+            // 1.3.0: the two bounty boxes (a change, and a cleared bounty), so each colour preset can be checked.
+            for (const auto& b : Bounty::TestBoxes()) {
+                if (!boxes || !Toast(b)) {
+                    RE::SendHUDMessage::ShowHUDMessage("Test: Bounty in The Rift: 1,040 gold (+1,000)");
+                    break;
+                }
+            }
             // 0.16.0: with game notifications on, one real game line too: it goes through the game's own notification
             // call, so the hook catches it like any other line and it lands in the same stack.
             if (Boxes::LinesActive()) {
                 RE::SendHUDMessage::ShowHUDMessage("Test: a game notification, caught from the game's own top-left line");
             }
-            logger::info("Settings page: 3 test notifications sent ({} style){}.", boxes ? "QSO boxes" : "vanilla",
+            logger::info("Settings page: 5 test notifications sent ({} style){}.", boxes ? "QSO boxes" : "vanilla",
                 Boxes::LinesActive() ? " + 1 game line through the capture hook" : "");
         }
 

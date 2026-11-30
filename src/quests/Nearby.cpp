@@ -1,4 +1,5 @@
 #include "Nearby.h"
+#include "Bounty.h"
 #include "Boxes.h"
 #include "History.h"
 #include "InputHook.h"
@@ -232,7 +233,7 @@ namespace QSO::Nearby
         void Show(std::uint32_t a_place, int a_kind, const std::string& a_label, Message a_msg)
         {
             if (CoolingDown(a_place, a_kind)) {
-                logger::info("Nearby: {} message for '{}' skipped (shown less than {} s ago).", a_kind == 0 ? "leaving" : "arrival",
+                logger::info("Nearby: {} message for '{}' skipped (shown less than {} s ago).", a_kind == 0 ? "leaving" : a_kind == 2 ? "bounty" : "arrival",
                     a_label, Settings::Get().nearbyCooldown);
                 return;
             }
@@ -298,6 +299,14 @@ namespace QSO::Nearby
                         here.area, here.areaName);
                 }
                 return;
+            }
+            // 1.3.0: a bounty in the hold of the town just entered comes first (before the quest boxes of that town).
+            if (areaChanged && here.area) {
+                std::string vanilla;
+                auto        boxes = Bounty::ArrivalBoxes(here.area, here.areaName, here.hold, vanilla);
+                if (!boxes.empty()) {
+                    Show(here.area, 2, here.areaName, Message{ std::move(vanilla), std::move(boxes) });
+                }
             }
             const auto start = Clock::now();
             const auto snap = Quests::Read(true);
@@ -609,4 +618,6 @@ namespace QSO::Nearby
     }
 
     std::string KeyLabel() { return KeyName(InputHook::CurrentJournalKey()); }
+
+    void Post(std::string a_vanilla, std::vector<std::string> a_boxes) { Notify(Message{ std::move(a_vanilla), std::move(a_boxes) }); }
 }

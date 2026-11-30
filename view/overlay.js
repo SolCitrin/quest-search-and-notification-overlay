@@ -64,7 +64,7 @@
   var selKey = '';       // keyboard selection (quest key), '' = none
   var PAGE = 5;
   var openedBefore = false;
-  var hoverKey = '';      // quest under the mouse (drives the detail pane, like the keyboard selection)
+  var hoverKey = '';      // quest under the mouse: previewed in the detail pane (1.1.1: ahead of the selection)
   var SORTS = [
     { key: 'tracked', label: 'Tracked first' },
     { key: 'newest', label: 'Newest' },
@@ -533,7 +533,8 @@
   // ---- 0.17.0 Notifications tab: this game session's notifications, from the plugin (memory only) ----
   var history = null;    // {cap, total, entries[]} newest first; null = not asked yet / waiting
   var HOW = { 'box': '', 'vanilla': "game's own text", 'vanilla-disabled': "game's own text (switched off)",
-    'vanilla-B612': "game's own text (B612)", 'vanilla-not-ready': "game's own text (page not ready)" };
+    'vanilla-B612': "game's own text (B612)", 'vanilla-not-ready': "game's own text (page not ready)",
+    'bounty-replaced': 'replaced by the bounty box' };
 
   function stripTags(s) { return String(s || '').replace(/<[^<>]*>/g, ''); }
 
@@ -551,7 +552,7 @@
   function historyRow(e, words) {
     var li = textEl('li', 'hist', '');
     var meta = textEl('div', 'h-meta', '');
-    meta.appendChild(textEl('span', 'h-kind', e.kind === 'game' ? 'Game' : 'Quest'));
+    meta.appendChild(textEl('span', 'h-kind', e.kind === 'game' ? 'Game' : String(e.kind || '').indexOf('bounty') === 0 ? 'Crime' : 'Quest'));
     meta.appendChild(textEl('span', 'h-time', (e.real || '') + (e.game ? ' \u00b7 ' + e.game : '')));
     if (e.folded) meta.appendChild(textEl('span', 'h-flag warn', 'not shown: too many at once'));
     if (HOW[e.how]) meta.appendChild(textEl('span', 'h-flag', HOW[e.how]));
@@ -617,16 +618,17 @@
     quests.forEach(function (q) { if (q.id === quest.id) q.hidden = on; });
     send('hide:' + quest.id + ':' + (on ? 1 : 0));
     showToast(on ? 'Hidden: ' + quest.name + '. It is under the Hidden tab now.' : 'Shown again: ' + quest.name, on ? 'off' : 'on');
-    render();
+    renderKeepingPlace(quest);
   }
 
   function send(command) {
     if (typeof window.qsoCommand === 'function') window.qsoCommand(command);
   }
 
-  // ---- detail pane: the selected quest (keyboard), else the one under the mouse, else the first one shown ----
+  // ---- detail pane: 1.1.1: the quest under the mouse (while the mouse is over the list or the pane), else the
+  // selected quest, else the first one shown ----
   function focusedQuest() {
-    var key = selKey || hoverKey;
+    var key = hoverKey || selKey;
     for (var i = 0; i < visible.length; i++) if (keyOf(visible[i]) === key) return visible[i];
     return visible[0] || null;
   }
@@ -788,6 +790,7 @@
   }
 
   function select(index) {
+    hoverKey = '';  // 1.1.1: the keyboard / pad selection takes the pane back from a mouse preview
     if (visible.length === 0) { selKey = ''; paintSelection(); return; }
     index = Math.max(0, Math.min(visible.length - 1, index));
     selKey = keyOf(visible[index]);
@@ -797,10 +800,16 @@
 
   function leaveBox() {
     search.blur();
+    keyNav = true;  // 1.1.1: Down out of the box: the list has the focus (gold frame)
+    padZone = 'list';
     if (selIndex() === -1) select(0);
+    paintPadFocus();
   }
 
   function backToBox() {
+    keyNav = false;  // 1.1.1: typing: the text cursor is the focus now, not the ring
+    padZone = 'list';
+    paintPadFocus();
     selKey = '';
     paintSelection();
     renderDetail(tokens());
@@ -827,6 +836,7 @@
     journalCode = SCAN_TO_CODE[data.journalKey] || 'KeyJ';
     jkeyLabel.textContent = keyLabel(journalCode);
     if (data.settings) settingsValues = data.settings;
+    applySavedTheme();  // 1.2.0: the colour preset (boxes.js)
     pinSet = {};
     (data.pins || []).forEach(function (id) { pinSet[String(id).toUpperCase()] = true; });
     hiddenSet = {};
@@ -953,6 +963,36 @@
     if (onStar) togglePin(quest); else toggleTrack(quest);
   });
 
+  // 1.1.1: re-render after pinning / hiding without the list jumping. The gold row stays at the same height on screen.
+  // If the quest that changed was the selected one, the gold row moves on to the quest that was just below it (just
+  // above at the end of the list), so you can work down the list; otherwise it stays on its quest. The list scrolls only
+  // as much as needed to keep that row where the gold row was.
+  function selRowY() {
+    var row = list.querySelector('li.quest.sel');
+    return row ? row.getBoundingClientRect().top - scroll.getBoundingClientRect().top : null;
+  }
+
+  function renderKeepingPlace(quest) {
+    var at = selIndex();
+    var wasSelected = at >= 0 && !!quest && keyOf(visible[at]) === keyOf(quest);
+    var next = wasSelected ? (visible[at + 1] || visible[at - 1] || null) : null;
+    var nextKey = next ? keyOf(next) : '';
+    var y = selRowY();
+    var top = scroll.scrollTop;
+    render();
+    if (wasSelected) {
+      var i = -1;
+      for (var n = 0; n < visible.length; n++) if (keyOf(visible[n]) === nextKey) i = n;
+      if (i < 0 && visible.length) i = Math.min(at, visible.length - 1);
+      selKey = i >= 0 ? keyOf(visible[i]) : '';
+    }
+    scroll.scrollTop = top;
+    paintSelection();
+    var y2 = selRowY();
+    if (y !== null && y2 !== null) scroll.scrollTop += y2 - y;  // the gold row back where it was
+    renderDetail(tokens());
+  }
+
   // 0.13.0: pins are per quest (all instances of a radiant quest share one), saved by the plugin in the co-save.
   function togglePin(quest) {
     if (!quest) return;
@@ -961,7 +1001,7 @@
     quests.forEach(function (q) { if (q.id === quest.id) q.pinned = on; });
     send('pin:' + quest.id + ':' + (on ? 1 : 0));
     showToast((on ? 'Pinned: ' : 'Unpinned: ') + quest.name, on ? 'on' : 'off');
-    render();
+    renderKeepingPlace(quest);
   }
 
   // Same as the vanilla journal's "Show on Map": the plugin closes the overlay and opens the map at the target.
@@ -1026,7 +1066,33 @@
     var quest = quests[Number(node.getAttribute('data-index'))];
     if (!quest || keyOf(quest) === hoverKey) return;
     hoverKey = keyOf(quest);
-    if (!selKey) renderDetail(tokens());  // the keyboard selection wins while there is one
+    renderDetail(tokens());  // 1.1.1: preview it (only when the hovered quest changes; the selection is untouched)
+  });
+
+  // 1.1.1: the preview stays while the mouse is over the list or the details pane (so it can reach the previewed
+  // quest's Pin / Hide / notes) and goes back to the selected quest anywhere else.
+  // 1.1.1 rc2: the gap between the list and the pane belongs to their container (#columns): it counts as part of the
+  // zone (before, crossing it slowly reverted the preview). Anywhere else the revert waits kHoverRevertMs and is
+  // cancelled if the mouse comes back over the list, the gap or the pane first.
+  var kHoverRevertMs = 200;
+  var hoverRevertTimer = 0;
+  function inPreviewZone(t) { return !!t && (t === columnsEl || scroll.contains(t) || detail.contains(t)); }
+  function cancelHoverRevert() { if (hoverRevertTimer) { clearTimeout(hoverRevertTimer); hoverRevertTimer = 0; } }
+  function scheduleHoverRevert() {
+    if (hoverRevertTimer || !hoverKey) return;
+    hoverRevertTimer = setTimeout(function () {
+      hoverRevertTimer = 0;
+      if (!hoverKey || panel.hidden) return;
+      hoverKey = '';
+      renderDetail(tokens());
+    }, kHoverRevertMs);
+  }
+  document.addEventListener('mouseover', function (event) {
+    if (!hoverKey || panel.hidden) return;
+    if (inPreviewZone(event.target)) cancelHoverRevert(); else scheduleHoverRevert();
+  });
+  document.addEventListener('mouseout', function (event) {  // out of the page altogether
+    if (hoverKey && !panel.hidden && !event.relatedTarget) scheduleHoverRevert();
   });
 
   sortButton.addEventListener('mousedown', function (event) { event.preventDefault(); });
@@ -1074,9 +1140,30 @@
 
   document.addEventListener('keydown', function (event) {
     if (panel.hidden) return;
-    if (settingsOpen) {  // the Settings page: Esc goes back to the quests, the Journal key closes, nothing else
-      if (event.key === 'Escape' || event.keyCode === 27) { event.preventDefault(); showSettings(false); search.focus(); }
-      else if (isJournalKey(event)) { event.preventDefault(); send('close'); }
+    if (settingsOpen) {  // the Settings page: Esc goes back to the quests (an open preset list first), J closes
+      var sk = event.keyCode;
+      if (event.key === 'Escape' || sk === 27) {
+        event.preventDefault();
+        if (themeListOpen) closeThemeList(false);
+        else { showSettings(false); search.focus(); }
+        return;
+      }
+      if (isJournalKey(event)) { event.preventDefault(); send('close'); return; }  // an open list's preview is dropped
+      // 1.2.0: the arrow keys move the same ring as the D-pad, Enter = A; PgUp / PgDn / Home / End as LT / RT.
+      var sa = { 37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'accept', 33: 'pageUp', 34: 'pageDown', 36: 'home', 35: 'end' }[sk] ||
+        { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', Enter: 'accept', PageUp: 'pageUp',
+          PageDown: 'pageDown', Home: 'home', End: 'end' }[event.key];
+      if (sa) {
+        event.preventDefault();
+        if (!themeListOpen && !ringOn()) { keyNav = true; paintPadFocus(); if (sa !== 'accept') return; }  // first press: show the ring
+        keyNav = keyNav || !padMode;
+        padSettings(sa);
+        return;
+      }
+      if (themeListOpen && event.key && event.key.length === 1 && /[a-z]/i.test(event.key)) {
+        event.preventDefault();
+        themeListLetter(event.key.toLowerCase());
+      }
       return;
     }
     if (event.key === 'Escape' || event.keyCode === 27) {
@@ -1101,8 +1188,29 @@
       send('close');
       return;
     }
+    // 1.1.1: the arrow keys move the ring like the D-pad (left: tabs, right: details, up from the top: Untrack all,
+    // then the search box); Enter presses the ringed control (in the list: track, as before). Esc still closes.
+    var arrow = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[k] ||
+      { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down' }[event.key];
+    if (arrow) {
+      event.preventDefault();
+      keyNav = true;
+      padAction(arrow);
+      return;
+    }
+    if ((event.key === 'Enter' || k === 13) && keyNav && padZone !== 'list') {
+      event.preventDefault();
+      padAction('accept');
+      return;
+    }
+    if (keyNav && padZone !== 'list') {
+      if (event.key === 'Tab' || k === 9) { event.preventDefault(); backToBox(); return; }
+      if (event.key && event.key.length === 1 && !event.ctrlKey && !event.altKey &&
+        !/^[pPhHmM ]$/.test(event.key)) { backToBox(); return; }  // typing: back into the search box
+      if ([33, 34, 35, 36].indexOf(k) >= 0) enterList();  // PageUp / PageDown / Home / End act on the list
+    }
     if (single === 'history') {  // 0.17.0: no rows to select; the arrows scroll the list
-      var step = { 40: 60, 38: -60, 34: scroll.clientHeight, 33: -scroll.clientHeight }[k];
+      var step = { 34: scroll.clientHeight, 33: -scroll.clientHeight }[k];
       if (step) { event.preventDefault(); scroll.scrollTop += step; return; }
       if (event.key === 'Home' || k === 36) { event.preventDefault(); scroll.scrollTop = 0; return; }
       if (event.key === 'End' || k === 35) { event.preventDefault(); scroll.scrollTop = scroll.scrollHeight; return; }  // 0.17.1
@@ -1112,9 +1220,7 @@
     }
     var at = selIndex();
     var handled = true;
-    if (event.key === 'ArrowDown' || k === 40) select(at + 1);
-    else if (event.key === 'ArrowUp' || k === 38) { if (at <= 0) backToBox(); else select(at - 1); }
-    else if (event.key === 'PageDown' || k === 34) select(at + PAGE);
+    if (event.key === 'PageDown' || k === 34) select(at + PAGE);
     else if (event.key === 'PageUp' || k === 33) select(Math.max(0, at - PAGE));
     else if (event.key === 'Home' || k === 36) select(0);
     else if (event.key === 'End' || k === 35) select(visible.length - 1);
@@ -1216,7 +1322,10 @@
 
   function renderSettings() {
     while (settingsEl.firstChild) settingsEl.removeChild(settingsEl.firstChild);
-    var captureOn = sv('bCaptureEnabled', 0) !== 0;
+    themeListOpen = false;
+    settingsEl.appendChild(buildLookGroup());  // 1.2.0
+    paintPicker();
+    var captureOn = sv('bCaptureEnabled', 1) !== 0;
     // 0.16.0: with game notifications on, quest messages always use boxes (the game's own line would be caught anyway).
     var boxesOn = sv('iBoxStyle', 1) !== 0 || captureOn;
 
@@ -1247,7 +1356,7 @@
     var game = group('Game notifications');
     var gameChips = textEl('span', 's-chips', '');
     gameChips.appendChild(toggle('bCaptureEnabled', "Show the game's notifications as boxes",
-      "The game's white top-left lines (items added, saving, other mods' messages) become boxes in the same stack", 0));
+      "The game's white top-left lines (items added, saving, other mods' messages) become boxes in the same stack", 1));
     var gameHint = captureOn && captureHooked ? "On: the game's lines are boxes, in the same stack as the quest boxes." :
       captureOn ? 'Takes effect after you restart the game.' :
       captureHooked ? 'Off: the game shows its own lines again, from now on. (The hook stays in, doing nothing, until you restart.)' :
@@ -1281,6 +1390,15 @@
     which.appendChild(row('Nearby means within', stepper('iNearbyRadius', 300), 'One map cell is about 58 m.'));
     which.appendChild(row('Same town message again after', stepper('iNearbyCooldown', 90), 'Stops repeats when you step out and back in.'));
 
+    // 1.3.0: the bounty boxes ([Crime] in the INI).
+    var crime = group('Crime');
+    var crimeChips = textEl('span', 's-chips', '');
+    crimeChips.appendChild(toggle('bNotifyBountyArrive', 'Arriving with a bounty', 'In a town of a hold where you have a bounty: "Wanted · The Rift, Bounty: 50 gold"'));
+    crimeChips.appendChild(toggle('bNotifyBountyChange', 'Bounty changes', 'When a crime, a fine, jail or a quest changes your bounty (2 s after the last change)'));
+    crime.appendChild(row('Show', crimeChips, sv('bNotifyBountyChange', 1) !== 0 ?
+      (captureOn ? "The game's own bounty line is replaced by the box." : 'An arrival box shows at most once per town every ' + sv('iNearbyCooldown', 90) + ' s, like the town messages.') :
+      'Bounty changes off: your bounty is not checked at all.'));
+
     var actions = textEl('div', 's-actions', '');
     actions.appendChild(button('Show test notifications', 'action', function () { send('toasttest'); },
       'Closes this and shows three sample boxes in the game, as they will look'));
@@ -1293,10 +1411,15 @@
     actions.appendChild(saved);
     settingsEl.appendChild(actions);
     settingsEl.appendChild(textEl('p', 's-hint', 'Quest Search and Notification Overlay. Saved in My Games\\Skyrim Special Edition\\SKSE\\QuestSearchOverlay_Settings.ini, for every profile and character. Esc: back to the quests.'));
-    if (padMode) paintPadFocus();  // 1.1.0: keep the pad focus ring after a re-render
+    if (padMode || keyNav) paintPadFocus();  // 1.1.0: keep the pad focus ring after a re-render
   }
 
   function showSettings(on) {
+    if (!on && settingsOpen) {  // 1.2.0: an open preset list goes back to the preset from before; a flick is saved now
+      if (themeListOpen) closeThemeList(false);
+      flushThemeSave();
+    }
+    if (on && !settingsOpen) { padRow = 0; padCol = 0; }  // the ring starts on Look
     settingsOpen = !!on;
     settingsEl.hidden = !settingsOpen;
     panel.classList.toggle('settings-open', settingsOpen);
@@ -1307,10 +1430,233 @@
 
   window.qsoSettings = function (json) {
     try { settingsValues = JSON.parse(json || '{}'); } catch (e) { return; }
+    themeSaved = sv('iTheme', 0);
+    applySavedTheme();  // 1.2.0: Reset to the INI changes the colours at once
     if (settingsOpen) renderSettings();
     var saved = document.getElementById('s-saved');
     if (saved) saved.textContent = 'Back to the INI values.';
   };
+
+  // ======== 1.2.0 Look -> Colours: the colour presets (DESIGN-PRESETS.md section 3) ========
+  // The presets, derive() and qsoTheme(id) live in boxes.js (both pages load it). Closed control: Left / Right (D-pad,
+  // the arrow keys, the wheel, ‹ ›) flick to the previous / next preset live, wrapping; saved 0.4 s after the last flick.
+  // A / Enter / a click on the name opens the grouped list: Up / Down (the wheel) move one preset live and stop at the
+  // ends; LB / RB, LT / RT, PgUp / PgDn jump a group; Home / End the first / last; a letter the next name with it; A /
+  // Enter / a click keeps it (saved at once); B / Esc goes back to the preset from before; a click outside keeps it.
+  // Hovering a row only highlights it. Saved as settings:iTheme=<id> with the other Settings-page values.
+  var themeListOpen = false;
+  var themeHl = 0;          // the highlighted preset in the open list
+  var themeBefore = 0;      // the preset when the list was opened
+  var themeSaved = 0;       // the value the plugin has
+  var themeSaveTimer = 0;
+  var THEMES = window.qsoThemes || null;
+
+  function themeCur() { return THEMES ? THEMES.current() : 0; }
+  function applySavedTheme() {
+    themeSaved = sv('iTheme', 0);
+    if (typeof window.qsoTheme === 'function') window.qsoTheme(themeSaved);
+  }
+  function sendTheme(id) {
+    if (themeSaveTimer) { clearTimeout(themeSaveTimer); themeSaveTimer = 0; }
+    if (id === themeSaved) return;
+    themeSaved = id;
+    settingsValues.iTheme = id;
+    send('settings:iTheme=' + id);
+    var saved = document.getElementById('s-saved');
+    if (saved) {
+      saved.textContent = 'Saved.';
+      if (savedTimer) clearTimeout(savedTimer);
+      savedTimer = setTimeout(function () { saved.textContent = ''; }, 1600);
+    }
+  }
+  function flushThemeSave() { if (themeSaveTimer) sendTheme(themeCur()); }
+  // how: 'later' = save after 400 ms of quiet (flicking), 'now', 'none' (a preview inside the open list)
+  function setTheme(id, how) {
+    if (typeof window.qsoTheme === 'function') window.qsoTheme(id);
+    if (how === 'now') sendTheme(id);
+    else if (how === 'later') {
+      if (themeSaveTimer) clearTimeout(themeSaveTimer);
+      themeSaveTimer = setTimeout(function () { themeSaveTimer = 0; sendTheme(themeCur()); }, 400);
+    }
+    paintPicker();
+  }
+  function themeStep(dir) {  // closed control: wraps round
+    var ids = THEMES.order(), at = ids.indexOf(themeCur()) + dir;
+    return ids[(at + ids.length) % ids.length];
+  }
+  function themeSwatch(p) {
+    var sw = textEl('span', 's-th-swatch', '');
+    sw.style.background = 'linear-gradient(90deg, ' + p.bg + ' 50%, ' + p.acc + ' 50%)';
+    return sw;
+  }
+  function themeLabel(p) { return p.name + (p.id === 0 ? ' (default)' : ''); }
+
+  function buildLookGroup() {
+    var g = textEl('div', 's-group s-look', '');
+    g.appendChild(textEl('h2', '', 'Look'));
+    if (!THEMES) return g;
+    var r = textEl('div', 's-row s-look-row', '');
+    r.appendChild(textEl('span', 's-label', 'Colours'));
+    var box = textEl('div', 's-theme', '');
+    box.id = 's-theme';
+    var prev = textEl('button', 's-th-step', '\u2039');
+    prev.type = 'button'; prev.title = 'Previous preset';
+    var name = textEl('button', 's-th-name', '');
+    name.type = 'button'; name.title = 'Open the list';
+    name.appendChild(textEl('span', 's-th-sw', ''));
+    name.appendChild(textEl('span', 's-th-label', ''));
+    name.appendChild(textEl('span', 's-th-arrow', '\u25BC'));
+    var next = textEl('button', 's-th-step', '\u203A');
+    next.type = 'button'; next.title = 'Next preset';
+    [prev, name, next].forEach(function (b) { b.addEventListener('mousedown', function (e) { e.preventDefault(); }); });
+    prev.addEventListener('click', function () { setTheme(themeStep(-1), 'later'); });
+    next.addEventListener('click', function () { setTheme(themeStep(1), 'later'); });
+    name.addEventListener('click', function () { if (themeListOpen) closeThemeList(true); else openThemeList(); });
+    box.appendChild(prev); box.appendChild(name); box.appendChild(next);
+    box.addEventListener('wheel', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (themeListOpen) return;
+      setTheme(themeStep(e.deltaY > 0 ? 1 : -1), 'later');
+    }, { passive: false });
+    r.appendChild(box);
+    r.appendChild(textEl('span', 's-hint', 'Wheel, \u2039 \u203A or Left / Right flick through the presets; click or Enter (A) for the list. The notification boxes follow.'));
+    var list = textEl('div', 's-theme-list', '');
+    list.id = 's-theme-list';
+    list.hidden = true;
+    list.addEventListener('wheel', function (e) { e.preventDefault(); e.stopPropagation(); themeListMove(e.deltaY > 0 ? 1 : -1); }, { passive: false });
+    r.appendChild(list);
+    g.appendChild(r);
+    // A sample: a selected, tracked quest row with its tags, and a notification box, to judge a preset on this page.
+    var sr = textEl('div', 's-row', '');
+    sr.appendChild(textEl('span', 's-label', ''));
+    var sample = textEl('div', 's-sample', '');
+    var q = textEl('div', 'quest sel tracked', '');
+    var head = textEl('div', 'head', '');
+    head.appendChild(textEl('span', 'name', 'The Golden Claw'));
+    var tags = textEl('span', 'tags', '');
+    tags.appendChild(textEl('span', 'tag tag-new', 'New'));
+    tags.appendChild(textEl('span', 'tag tag-tracked', 'Tracked'));
+    head.appendChild(tags);
+    q.appendChild(head);
+    var obj = textEl('ul', 'objectives', '');
+    var li = textEl('li', '', 'Talk to Lucan Valerius ');
+    li.appendChild(textEl('span', 'where', 'Riverwood Trader'));
+    obj.appendChild(li);
+    q.appendChild(obj);
+    sample.appendChild(q);
+    var bx = textEl('div', 'box kind-near', '');
+    bx.style.fontSize = '0.8rem';
+    var bh = textEl('div', 'b-head', '');
+    bh.appendChild(textEl('span', 'b-kind', 'Nearby \u00b7 150 m'));
+    bh.appendChild(textEl('span', 'b-key', 'J'));
+    bx.appendChild(bh);
+    bx.appendChild(textEl('div', 'b-quest', 'Bleak Falls Barrow'));
+    bx.appendChild(textEl('div', 'b-line', 'Retrieve the Dragonstone'));
+    sample.appendChild(bx);
+    sr.appendChild(sample);
+    g.appendChild(sr);
+    return g;
+  }
+
+  function paintPicker() {
+    var box = document.getElementById('s-theme');
+    if (!box || !THEMES) return;
+    var p = THEMES.BY_ID[themeCur()];
+    var sw = box.querySelector('.s-th-sw');
+    while (sw.firstChild) sw.removeChild(sw.firstChild);
+    sw.appendChild(themeSwatch(p));
+    box.querySelector('.s-th-label').textContent = themeLabel(p);
+  }
+
+  function renderThemeList() {
+    var list = document.getElementById('s-theme-list');
+    if (!list) return;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    THEMES.GROUPS.forEach(function (gname, gi) {
+      list.appendChild(textEl('div', 's-tl-group', gname));
+      THEMES.PRESETS.filter(function (p) { return p.g === gi; }).forEach(function (p) {
+        var it = textEl('div', 's-tl-item' + (p.id === themeHl ? ' hl' : '') + (p.id === themeBefore ? ' cur' : ''), '');
+        it.setAttribute('data-id', String(p.id));
+        it.appendChild(themeSwatch(p));
+        it.appendChild(textEl('span', '', themeLabel(p)));
+        it.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        it.addEventListener('click', function () { themeHl = p.id; setTheme(p.id, 'none'); closeThemeList(true); });
+        list.appendChild(it);
+      });
+    });
+  }
+  function keepThemeHlInView() {
+    var list = document.getElementById('s-theme-list');
+    var it = list && list.querySelector('.hl');
+    if (!it) return;
+    if (it.offsetTop < list.scrollTop + 4) {  // the first of a group: show its heading too
+      var prevEl = it.previousElementSibling;
+      list.scrollTop = (prevEl && prevEl.classList.contains('s-tl-group') ? prevEl.offsetTop : it.offsetTop) - 4;
+    } else if (it.offsetTop + it.offsetHeight > list.scrollTop + list.clientHeight - 4) {
+      list.scrollTop = it.offsetTop + it.offsetHeight - list.clientHeight + 4;
+    }
+  }
+  function openThemeList() {
+    var list = document.getElementById('s-theme-list');
+    if (!list || !THEMES) return;
+    if (themeSaveTimer) flushThemeSave();
+    themeListOpen = true;
+    themeBefore = themeCur();
+    themeHl = themeBefore;
+    list.hidden = false;
+    document.getElementById('s-theme').classList.add('open');
+    renderThemeList();
+    var it = list.querySelector('.hl');  // the current one in the middle
+    if (it) list.scrollTop = it.offsetTop - list.clientHeight / 2 + it.offsetHeight / 2;
+  }
+  function closeThemeList(keep) {
+    if (!themeListOpen) return;
+    themeListOpen = false;
+    var list = document.getElementById('s-theme-list');
+    if (list) list.hidden = true;
+    var box = document.getElementById('s-theme');
+    if (box) box.classList.remove('open');
+    if (keep) setTheme(themeCur(), 'now'); else setTheme(themeBefore, 'none');
+  }
+  function themeListTo(id) { themeHl = id; setTheme(id, 'none'); renderThemeList(); keepThemeHlInView(); }
+  function themeListMove(dir) {  // up / down / the wheel: one preset, live, stops at the ends
+    var ids = THEMES.order(), at = ids.indexOf(themeHl) + dir;
+    if (at < 0 || at >= ids.length) return;
+    themeListTo(ids[at]);
+  }
+  function themeListGroup(dir) {  // the first preset of the previous / next group (inside a group, back to its first)
+    var g = THEMES.BY_ID[themeHl].g;
+    var firstOf = function (gi) { var p = THEMES.PRESETS.filter(function (q) { return q.g === gi; })[0]; return p ? p.id : null; };
+    var target;
+    if (dir < 0) target = firstOf(g) !== themeHl ? firstOf(g) : (g > 0 ? firstOf(g - 1) : null);
+    else target = g < THEMES.GROUPS.length - 1 ? firstOf(g + 1) : null;
+    if (target !== null) themeListTo(target);
+  }
+  function themeListEnd(last) { var ids = THEMES.order(); themeListTo(last ? ids[ids.length - 1] : ids[0]); }
+  function themeListLetter(ch) {  // the next preset whose name starts with that letter
+    var ids = THEMES.order(), at = ids.indexOf(themeHl);
+    for (var i = 1; i <= ids.length; i++) {
+      var p = THEMES.BY_ID[ids[(at + i) % ids.length]];
+      if (p.name.charAt(0).toLowerCase() === ch) { themeListTo(p.id); return; }
+    }
+  }
+  // One action while the list is open (pad or keys). The list is one column: Left / Right do nothing.
+  function themeListAction(action) {
+    if (action === 'up') themeListMove(-1);
+    else if (action === 'down') themeListMove(1);
+    else if (action === 'tabPrev' || action === 'pageUp') themeListGroup(-1);
+    else if (action === 'tabNext' || action === 'pageDown') themeListGroup(1);
+    else if (action === 'home' || action === 'end') themeListEnd(action === 'end');
+    else if (action === 'accept') closeThemeList(true);
+    else if (action === 'cancel' || action === 'settings') closeThemeList(false);
+  }
+  // A click outside the open list keeps what it shows (and saves it).
+  document.addEventListener('mousedown', function (e) {
+    if (!themeListOpen) return;
+    var t = e.target;
+    if (t.closest && (t.closest('.s-theme-list') || t.closest('.s-theme'))) return;
+    closeThemeList(true);
+  }, true);
 
   gearButton.addEventListener('mousedown', function (event) { event.preventDefault(); });
   gearButton.addEventListener('click', function () {
@@ -1338,12 +1684,17 @@
   // the focus back to the list, and B on the list closes. X / Y / R3 / LB / RB / Back work from every zone.
   var padZone = 'list';
   var padAt = 0;
+  // 1.1.1: the arrow keys move the same ring through the same zones (keyNav), but the hints stay the keyboard ones.
+  // The mouse ends it, like it ends pad mode; typing (back into the search box) ends it too.
+  var keyNav = false;
+  function ringOn() { return padMode || keyNav; }
   var lastTop = 0;  // the top button the search box was reached from (down goes back to it)
 
   // a_later (rc9): rebuild the details pane later, through a_later(redo), so a mouse click that ended pad mode still
   // lands on the details button under it (rebuilding at mousedown removed that button before the click).
   function setPadMode(on, a_later) {
     padMode = !!on;
+    keyNav = false;  // 1.1.1: switching device starts the ring again from the list
     padZone = 'list';
     panel.classList.toggle('pad', padMode);
     paintPadFocus();
@@ -1357,7 +1708,8 @@
   function padRows() {
     var rows = [];
     var rowOf = [];
-    Array.prototype.forEach.call(settingsEl.querySelectorAll('button'), function (b) {
+    Array.prototype.forEach.call(settingsEl.querySelectorAll('button, .s-theme'), function (b) {
+      if (!b.classList.contains('s-theme') && b.closest && b.closest('.s-theme')) return;  // 1.2.0: the picker is one stop
       var owner = b.closest ? (b.closest('.s-row') || b.parentNode) : b.parentNode;
       var at = rowOf.indexOf(owner);
       if (at < 0) { rowOf.push(owner); rows.push([b]); } else rows[at].push(b);
@@ -1387,8 +1739,8 @@
 
   function paintPadFocus() {
     Array.prototype.forEach.call(document.querySelectorAll('.pad-focus'), function (el) { el.classList.remove('pad-focus'); });
-    scroll.classList.toggle('pad-list', padMode && !settingsOpen && padZone === 'list');
-    if (!padMode) return;
+    scroll.classList.toggle('pad-list', ringOn() && !settingsOpen && padZone === 'list');
+    if (!ringOn()) return;
     if (settingsOpen) {
       var rows = padRows();
       if (!rows.length) return;
@@ -1466,7 +1818,7 @@
     var move = action === 'up' || action === 'down' || action === 'left' || action === 'right';
     if (padZone === 'search') {                                      // full width, above Sort and Untrack all
       if (action === 'down') { padZone = 'top'; padAt = lastTop; }   // back to the button it came from
-      else if (action === 'accept') { enterList(); search.focus(); return true; }  // type on the keyboard; nothing opens
+      else if (action === 'accept') { keyNav = false; enterList(); search.focus(); return true; }  // type; nothing opens
       else if (!move) return false;
     } else if (padZone === 'top') {                                  // Sort (over the tabs) | Untrack all (over the list)
       if (action === 'down') { if (padAt === 0) enterZone('tabs', 0); else enterList(); return true; }
@@ -1513,19 +1865,22 @@
   }
 
   function padSettings(action) {
+    if (themeListOpen) { themeListAction(action); return; }  // 1.2.0: the open preset list takes every move
     if (action === 'cancel' || action === 'settings') { showSettings(false); paintPadFocus(); return; }
     var rows = padRows();
     if (!rows.length) return;
+    paintPadFocus();
+    var ringedEl = settingsEl.querySelector('.pad-focus');
+    var onPicker = !!ringedEl && ringedEl.classList.contains('s-theme');
     if (action === 'up') { padRow -= 1; }
     else if (action === 'down') { padRow += 1; }
-    else if (action === 'left') { padCol -= 1; }
-    else if (action === 'right') { padCol += 1; }
-    else if (action === 'pageUp' || action === 'tabPrev') { padRow = 0; padCol = 0; }
-    else if (action === 'pageDown' || action === 'tabNext') { padRow = rows.length - 1; padCol = 0; }
+    else if (action === 'left') { if (onPicker) setTheme(themeStep(-1), 'later'); else padCol -= 1; }
+    else if (action === 'right') { if (onPicker) setTheme(themeStep(1), 'later'); else padCol += 1; }
+    else if (action === 'pageUp' || action === 'tabPrev' || action === 'home') { padRow = 0; padCol = 0; }
+    else if (action === 'pageDown' || action === 'tabNext' || action === 'end') { padRow = rows.length - 1; padCol = 0; }
     else if (action === 'accept') {
-      paintPadFocus();
-      var el = settingsEl.querySelector('.pad-focus');
-      if (el) el.click();  // the page re-renders; the focus stays on the same row and column
+      if (onPicker) openThemeList();
+      else if (ringedEl) ringedEl.click();  // the page re-renders; the focus stays on the same row and column
     } else if (action.indexOf('scroll:') === 0) { settingsEl.scrollTop += Number(action.slice(7)) || 0; }
     paintPadFocus();
   }
@@ -1557,9 +1912,13 @@
   }
 
   window.qsoPad = function (raw) {
-    var action = String(raw || '');
     if (panel.hidden) return;
     if (!padMode) setPadMode(true);
+    padAction(String(raw || ''));
+  };
+
+  // One ring action, from the pad (qsoPad) or the arrow keys / Enter (1.1.1).
+  function padAction(action) {
     if (document.activeElement === search) search.blur();
     if (settingsOpen) { padSettings(action); return; }
     if (action.indexOf('scroll:') === 0) { detail.scrollTop += Number(action.slice(7)) || 0; return; }
@@ -1588,7 +1947,7 @@
       default: break;
     }
     paintPadFocus();
-  };
+  }
 
   // 1.1.0: General Stats / System at the bottom of the tab column: the plugin closes the overlay and opens the game's
   // own journal (its pause menu) on that tab. Shown for the keyboard too.
@@ -1600,10 +1959,14 @@
   // The keyboard or the mouse takes over again: key hints.
   document.addEventListener('keydown', function () { if (padMode) setPadMode(false); }, true);
   document.addEventListener('mousedown', function () {
+    if (keyNav) { keyNav = false; padZone = 'list'; paintPadFocus(); }  // 1.1.1
     if (padMode) setPadMode(false, function (redo) {  // after this press's click: wait for its mouseup, then one tick
       var up = function () { document.removeEventListener('mouseup', up, true); setTimeout(redo, 0); };
       document.addEventListener('mouseup', up, true);
     });
   }, true);
-  document.addEventListener('wheel', function () { if (padMode) setPadMode(false, function (redo) { setTimeout(redo, 0); }); }, true);
+  document.addEventListener('wheel', function () {
+    if (keyNav) { keyNav = false; padZone = 'list'; paintPadFocus(); }  // 1.1.1
+    if (padMode) setPadMode(false, function (redo) { setTimeout(redo, 0); });
+  }, true);
 })();

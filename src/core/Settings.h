@@ -33,10 +33,15 @@ namespace QSO::Settings
         int           maxBoxes = 5;          // 1..10 on screen at once (quest boxes and game lines: one stack)
         int           minBoxSeconds = 3;     // 0.17.0: 1..30, least time on screen before a waiting box may push one off
         // Game notifications (0.16.0, the merged HUD Notification Replacer; INI section [Capture])
-        bool          captureEnabled = false;  // [Capture] bEnabled: the game's white lines become boxes. The hook is put in
+        bool          captureEnabled = true;   // 1.3.1: on by default. [Capture] bEnabled: the game's white lines become boxes. The hook is put in
                                                // at startup only if this is on then; switching it off works at once.
         bool          captureVerbose = false;  // [Capture] bCaptureVerbose (INI only): extra log lines (holds, view)
+        int           theme = 0;               // 1.2.0 [Look] iTheme: the colour preset id (0..28; 0 = Thalmor)
         int           lineSeconds = 6;         // [Capture] iLineSeconds, 1..60: each game line's box
+        // Crime (1.3.0, INI section [Crime])
+        bool          bountyArrive = true;     // bNotifyBountyArrive: "Wanted - The Rift: Bounty 50 gold" in a town of that hold
+        bool          bountyChange = true;     // bNotifyBountyChange: a box when a bounty changes (2 s after the last change)
+        int           bountyLogMinutes = 10;   // iBountyCostLogMinutes (INI only, 0 = off): poll timing line every N minutes
     };
 
     // Reads Data/SKSE/Plugins/QuestSearchOverlay.ini (QSO_FILE_STEM.ini) (missing file or keys = defaults), then the player's own choices
@@ -46,6 +51,8 @@ namespace QSO::Settings
     const Values& Get();
     // Any thread (the capture hook runs on the HUD's thread): bCaptureEnabled right now.
     bool CaptureOn() noexcept;
+    // Any thread (the capture hook): bNotifyBountyChange right now (the game's own bounty line is replaced then).
+    bool BountyChangeOn() noexcept;
 
     // The Settings page (0.11.0). "key=value;key=value" with the INI key names; unknown keys are ignored. Applies at
     // once and writes the player's file. Returns how many keys were taken.

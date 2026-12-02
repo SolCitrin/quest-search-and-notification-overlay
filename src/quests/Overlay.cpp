@@ -55,6 +55,89 @@ namespace QSO::Overlay
             bool          on;
         };
 
+        // 1.3.2 (player report 2026-12-02, TESTING-MISC-TRACK.md): misc quests have two tracking layers. Each quest's
+        // own active flag (Quest.SetActive below) AND the journal's "Miscellaneous" master switch, one global byte
+        // (Address Library ID 406692) that the journal's ToggleShowMiscObjectives callback (ID 53173) writes. The
+        // compass (ID 40511) hides every misc marker while it is 0; the game sets it to 1 itself when a new misc
+        // quest starts (ID 23933). A player who unticked Miscellaneous once then saw no marker for a misc quest
+        // tracked here. Other quest types have no such switch. Fix: tracking a misc quest sets it to 1, as the game
+        // does. Resolved once, never fatal: the ID is looked up without REL::ID, and the address is used only if
+        // the game's own callback really writes there (its 3rd instruction, `mov byte ptr [rip+X], dl`).
+        constexpr std::uint64_t kMiscSwitchID = 406692;
+        constexpr std::uint64_t kMiscToggleID = 53173;
+        std::uint8_t*           g_miscSwitch = nullptr;
+
+        void ResolveMiscSwitch()
+        {
+            std::uint64_t switchOff = 0;
+            std::uint64_t toggleOff = 0;
+            {
+                const REL::Offset2ID ids;
+                for (const auto& m : ids) {
+                    if (m.id == kMiscSwitchID) {
+                        switchOff = m.offset;
+                    } else if (m.id == kMiscToggleID) {
+                        toggleOff = m.offset;
+                    }
+                }
+            }
+            if (switchOff == 0 || toggleOff == 0) {
+                logger::warn("Misc switch: Address Library ID {} or {} is missing on this game version; tracking a misc "
+                             "quest will not turn the journal's Miscellaneous switch on.",
+                    kMiscSwitchID, kMiscToggleID);
+                return;
+            }
+            const auto base = REL::Module::get().base();
+            const auto code = reinterpret_cast<const std::uint8_t*>(base + static_cast<std::uintptr_t>(toggleOff));
+            // mov rax,[rcx+28h] (48 8B 41 28); movzx edx,byte ptr [rax+10h] (0F B6 50 10); mov [rip+rel32],dl (88 15)
+            constexpr std::uint8_t kExpect[] = { 0x48, 0x8B, 0x41, 0x28, 0x0F, 0xB6, 0x50, 0x10, 0x88, 0x15 };
+            if (std::memcmp(code, kExpect, sizeof(kExpect)) != 0) {
+                logger::warn("Misc switch: the journal's Miscellaneous callback (SkyrimSE+{:X}) does not look as expected; "
+                             "the switch is left alone.", toggleOff);
+                return;
+            }
+            std::int32_t rel = 0;
+            std::memcpy(&rel, code + 10, sizeof(rel));
+            const auto target = reinterpret_cast<std::uintptr_t>(code) + 14 + static_cast<std::intptr_t>(rel);
+            if (target != base + static_cast<std::uintptr_t>(switchOff)) {
+                logger::warn("Misc switch: the callback writes SkyrimSE+{:X}, not ID {} (SkyrimSE+{:X}); the switch is left "
+                             "alone.", target - base, kMiscSwitchID, switchOff);
+                return;
+            }
+            g_miscSwitch = reinterpret_cast<std::uint8_t*>(target);
+            logger::info("Misc switch: SkyrimSE+{:X} (checked against the journal's callback), now {}.", switchOff,
+                *g_miscSwitch ? "on" : "off");
+        }
+
+        void MiscSwitchOnFor(RE::TESQuest* a_quest)
+        {
+            if (!a_quest || a_quest->GetType() != RE::QUEST_DATA::Type::kMiscellaneous || !g_miscSwitch) {
+                return;
+            }
+            if (*g_miscSwitch == 0) {
+                *g_miscSwitch = 1;
+                logger::info("Misc switch: was off (Miscellaneous unticked in the journal); turned on so the tracked misc "
+                             "quest shows on the compass.");
+            }
+        }
+
+        // 1.3.2 (user 2026-12-02, after TESTING-MISC-TRACK F): unticking Miscellaneous in the vanilla journal hides every
+        // misc marker while QSNO still lists those quests as tracked. Each open re-ticks it when a misc quest is tracked.
+        void MiscSwitchCheckOnOpen(const Quests::Snapshot& a_snapshot)
+        {
+            if (!g_miscSwitch || *g_miscSwitch != 0) {
+                return;
+            }
+            for (const auto& e : a_snapshot.entries) {
+                if (e.active && !e.completed &&
+                    e.type == static_cast<std::uint8_t>(RE::QUEST_DATA::Type::kMiscellaneous)) {
+                    *g_miscSwitch = 1;
+                    logger::info("Misc switch: was off with a misc quest tracked ({:08X}); turned back on at open.", e.formID);
+                    return;
+                }
+            }
+        }
+
         // "track:<8 hex digits>:<1|0>" from the page. Same engine path as the journal's own toggle: Papyrus
         // Quest.SetActive (a native function), dispatched through the VM on the main thread.
         void Track(const std::string& a_text)
@@ -90,6 +173,8 @@ namespace QSO::Overlay
                 sent ? "sent to Papyrus" : "Papyrus REFUSED the call");
             if (!sent) {
                 Refresh();
+            } else if (on == 1) {
+                MiscSwitchOnFor(quest);
             }
         }
 
@@ -219,6 +304,7 @@ namespace QSO::Overlay
     void Initialize()
     {
         View::SetCommandHandler(OnCommand);
+        ResolveMiscSwitch();
         if (!View::Exists()) {
             logger::error("No view: J will keep writing the quest list to the log instead.");
         }
@@ -240,6 +326,7 @@ namespace QSO::Overlay
         const auto  snapshot = Quests::Read();
         Quests::DumpToLog(snapshot, firstDump);  // full rows once per session, then summary lines only
         firstDump = false;
+        MiscSwitchCheckOnOpen(snapshot);
 
         if (!View::Ready()) {
             logger::warn("Overlay not ready (view {}, page loaded {}); quest list written to the log only.", View::Exists(),

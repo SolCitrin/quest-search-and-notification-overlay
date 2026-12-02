@@ -37,6 +37,9 @@ Compatibility
 - Boxes wait while a menu or another mod's UI page (Prisma UI or Magelight UI) is open.
 - A game line that is only an icon (Oblivion Interaction Icons' save icon, for example) is left to the game, which
   draws the icon.
+- Tracking a misc quest also turns on the vanilla journal's "Miscellaneous" entry, which the game needs to show
+  misc markers on the compass. If it gets unticked there, QSNO ticks it again the next time it opens while a misc
+  quest is tracked.
 - No plugin (.esp). Safe to add or remove mid-playthrough. Pins and hidden quests are kept in the SKSE co-save (the
   .skse file next to each save); after removal they are simply ignored.
 

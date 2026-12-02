@@ -145,7 +145,6 @@ namespace QSO::InputHook
         std::atomic<bool>                     g_startPending{ false };  // a swallowed Start press waiting for its release
         std::atomic<std::uint32_t>            g_startCode{ 0 };
         std::chrono::steady_clock::time_point g_startDownAt{};          // main thread only
-        std::atomic<int>                      g_journalTab{ -1 };       // tab to land on when the Journal Menu opens
         std::atomic<bool>          g_lastInputPad{ false };   // the last button event came from the gamepad
         std::atomic<bool>          g_openByPad{ false };      // the pending open came from the pad
         std::atomic<bool>          g_padMatchLogged{ false };
@@ -280,35 +279,6 @@ namespace QSO::InputHook
 
         std::uint32_t* SavedJournalTab() { return g_savedTabAddr; }
 
-        // Read only, for the test log: which tab the journal page shows once the game has restored it.
-        void LogJournalTab(int a_wanted, int a_tries)
-        {
-            const auto ui = RE::UI::GetSingleton();
-            const auto menu = ui ? ui->GetMenu(RE::JournalMenu::MENU_NAME) : nullptr;
-            if (!menu) {
-                return;
-            }
-            RE::GFxValue journal, current;
-            if (menu->uiMovie && menu->uiMovie->GetVariable(&journal, "_root.QuestJournalFader.Menu_mc") &&
-                journal.IsObject() && journal.GetMember("iCurrentTab", &current) && current.IsNumber()) {
-                const int tab = static_cast<int>(current.GetNumber());
-                if (tab == a_wanted) {
-                    logger::info("Journal Menu: opened on tab {} as asked.", tab);
-                } else {
-                    logger::warn("Journal Menu: opened on tab {}, not tab {}.", tab, a_wanted);
-                }
-                return;
-            }
-            if (a_tries <= 0) {
-                logger::warn("Journal Menu: the page never reported its tab.");
-                return;
-            }
-            std::thread([a_wanted, a_tries] {
-                std::this_thread::sleep_for(std::chrono::milliseconds(33));
-                SKSE::GetTaskInterface()->AddTask([a_wanted, a_tries] { LogJournalTab(a_wanted, a_tries - 1); });
-            }).detach();
-        }
-
         // Opens the vanilla Journal Menu the game's own way, on a_tab (1 General Stats, 2 System; -1: the saved tab, as
         // the pad's Start does). Waits until the overlay's own menu is gone and the game is back in gameplay or on the
         // map (checks every 50 ms, up to 2 s), because the game's call does nothing while another menu blocks it. Main
@@ -338,7 +308,6 @@ namespace QSO::InputHook
             static constexpr const char* names[] = { "Quests", "General Stats", "System" };
             if (a_tab >= 0 && a_tab <= 2) {
                 *SavedJournalTab() = static_cast<std::uint32_t>(a_tab);
-                g_journalTab = a_tab;
             }
             logger::info("Opening the vanilla Journal Menu the game's way ({}){}{}.", a_reason,
                 a_tab >= 0 && a_tab <= 2 ? " on " : " on its saved tab", a_tab >= 0 && a_tab <= 2 ? names[a_tab] : "");
@@ -716,10 +685,6 @@ namespace QSO::InputHook
             {
                 if (a_event && a_event->menuName == RE::JournalMenu::MENU_NAME) {
                     logger::info("Journal Menu {}.", a_event->opening ? "opened" : "closed");
-                    const int tab = g_journalTab.exchange(-1);
-                    if (a_event->opening && tab >= 0) {
-                        SKSE::GetTaskInterface()->AddTask([tab] { LogJournalTab(tab, 30); });  // log only, up to ~1 s
-                    }
                 } else if (a_event && a_event->menuName == RE::MapMenu::MENU_NAME) {
                     logger::info("Map Menu {}{}.", a_event->opening ? "opened" : "closed",
                         Overlay::IsOpen() ? " (the overlay is open)" : "");

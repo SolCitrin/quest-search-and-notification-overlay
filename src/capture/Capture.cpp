@@ -223,7 +223,8 @@ namespace
         kVanillaOff,      // [Capture] bEnabled=0 (switched off after startup): log only
         kVanillaB612,     // B612 claims it: vanilla + B612 handle it as without this capture
         kVanillaNotReady, // our page is not loaded (yet): vanilla shows it
-        kBountyReplaced   // 1.3.0: the game's own bounty line; the bounty box says it instead (bNotifyBountyChange)
+        kBountyReplaced,  // 1.3.0: the game's own bounty line; the bounty box says it instead (bNotifyBountyChange)
+        kVanillaIcon      // 1.3.2: the line is only an icon in a font our page does not have; vanilla draws it
     };
 
     const char* FateName(Fate a_fate)
@@ -237,9 +238,98 @@ namespace
             return "vanilla-B612";
         case Fate::kBountyReplaced:
             return "bounty-replaced";
+        case Fate::kVanillaIcon:
+            return "vanilla-icon";
         default:
             return "vanilla-not-ready";
         }
+    }
+
+    // ---- Icon fonts (1.3.2) ----
+    //
+    // Some mods turn a game line into a glyph in an icon font. LoreRim's Oblivion Interaction Icons sets sQuickSaving,
+    // sAutoSaving and sAutoSavingLong to "<font face='$Iconographia'> w </font>" (a save icon) and sQuickLoading to "x".
+    // The HUD draws that font; our page does not have it and would show the bare letter. So a span in such a font is
+    // dropped from a box, and a line that is nothing but such spans is left to vanilla.
+
+    std::string LowerAscii(std::string_view a_s)
+    {
+        std::string out(a_s);
+        for (auto& c : out) {
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+        }
+        return out;
+    }
+
+    // a_tag: one tag, lower case, "<font ...>". True when its face names a font we cannot draw as text.
+    bool IsIconFontTag(const std::string& a_tag)
+    {
+        const auto at = a_tag.find("face");
+        if (at == std::string::npos) {
+            return false;
+        }
+        const auto face = std::string_view(a_tag).substr(at + 4);
+        for (const char* word : { "icon", "symbol", "daedric", "dragon", "falmer", "dwemer", "unreadable", "wingding", "dings" }) {
+            if (face.find(word) != std::string_view::npos) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Removes every <font> span in an icon font (with what is inside it). a_hadIcon: one was found.
+    std::string StripIconSpans(const std::string& a_text, bool& a_hadIcon)
+    {
+        a_hadIcon = false;
+        std::string out;
+        out.reserve(a_text.size());
+        int skip = 0;  // > 0: inside an icon span (nested <font> counted)
+        for (std::size_t i = 0; i < a_text.size();) {
+            if (a_text[i] == '<') {
+                const auto close = a_text.find('>', i);
+                if (close != std::string::npos) {
+                    const auto tag = LowerAscii(std::string_view(a_text).substr(i, close - i + 1));
+                    const bool open = tag.starts_with("<font");
+                    const bool shut = tag.starts_with("</font");
+                    if (skip > 0) {
+                        skip += open ? 1 : shut ? -1 : 0;
+                    } else if (open && IsIconFontTag(tag)) {
+                        skip = 1;
+                        a_hadIcon = true;
+                    } else {
+                        out.append(a_text, i, close - i + 1);
+                    }
+                    i = close + 1;
+                    continue;
+                }
+            }
+            if (skip == 0) {
+                out += a_text[i];
+            }
+            ++i;
+        }
+        return out;
+    }
+
+    // True when nothing readable is left: only tags, spaces and &nbsp;.
+    bool NothingToRead(const std::string& a_text)
+    {
+        bool inTag = false;
+        for (std::size_t i = 0; i < a_text.size(); ++i) {
+            const char c = a_text[i];
+            if (inTag) {
+                inTag = c != '>';
+            } else if (c == '<') {
+                inTag = true;
+            } else if (c == '&' && a_text.compare(i, 6, "&nbsp;") == 0) {
+                i += 5;
+            } else if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                return false;
+            }
+        }
+        return true;
     }
 
     std::mutex g_hookLock;  // the hook may run on different threads; keep its counters consistent
@@ -256,6 +346,10 @@ namespace
         const std::string text = a_text ? a_text : "";
         const bool        logItems = g_dumpB612.exchange(false);
 
+        bool              hadIcon = false;
+        const std::string shown = StripIconSpans(text, hadIcon);
+        const bool        iconOnly = hadIcon && NothingToRead(shown);
+
         Fate fate;
 #if QSO_PART_QUESTS
         const bool bountyLine = QSO::Settings::BountyChangeOn() && QSO::Bounty::IsGameBountyLine(a_text);
@@ -271,6 +365,8 @@ namespace
             }
         } else if (QSO::B612::Claims(text, logItems)) {
             fate = Fate::kVanillaB612;
+        } else if (iconOnly) {
+            fate = Fate::kVanillaIcon;
         } else if (!QSO::Boxes::Ready()) {
             fate = Fate::kVanillaNotReady;
         } else {
@@ -284,14 +380,15 @@ namespace
             thread == g_mainThread ? "main" : std::format("OTHER({})", thread), e.bytes,
             !e.highBytes ? "ascii" : e.validUtf8 ? "utf8" : "NOT-utf8(cp1252?)", a_note ? a_note : "", e.text, FateName(fate));
 
-        QSO::History::AddLine(seq, text, FateName(fate));  // 0.17.0: every line the hook sees, shown or not
+        // 0.17.0: every line the hook sees, shown or not (1.3.2: without the icon spans, which would read as a letter).
+        QSO::History::AddLine(seq, iconOnly ? std::string("(an icon only the game can draw)") : hadIcon ? shown : text, FateName(fate));
         if (fate == Fate::kBountyReplaced) {
             return true;
         }
         if (fate != Fate::kBox) {
             return false;
         }
-        SKSE::GetTaskInterface()->AddTask([seq, text] { QSO::Boxes::PushLine(seq, text); });
+        SKSE::GetTaskInterface()->AddTask([seq, shown] { QSO::Boxes::PushLine(seq, shown); });
         return true;
     }
 

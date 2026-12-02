@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <mutex>
 #include <thread>
 
 // 1.3.0 bounty boxes. See Bounty.h and DESIGN-BOUNTY.md.
@@ -70,6 +71,13 @@ namespace QSO::Bounty
         // The game's own bounty-line pieces, lower case (written once at kDataLoaded before the capture hook goes in).
         std::vector<std::string> g_linePieces;
         std::atomic<bool>        g_piecesReady{ false };
+
+        // 1.3.2: the game's bounty line is taken only when a bounty box will say it instead: the line names a crime
+        // faction that has a name (unnamed ones never get a box) and the check is running (not paused at the main menu
+        // or a load). Otherwise the game shows its own line. Read on the capture hook's thread, hence the lock.
+        std::mutex               g_lineLock;
+        std::vector<std::string> g_lineNames;  // named crime factions, lower case; written at the first Build()
+        std::atomic<bool>        g_linesLive{ false };
 
         std::string Lower(std::string a_s)
         {
@@ -150,13 +158,24 @@ namespace QSO::Bounty
                     if (t.hold || t.area) {
                         ++placed;
                     }
-                    logger::info("Bounty: faction {:08X} '{}': {} -> hold {:08X}, town {:08X} '{}'.", f->GetFormID(), t.name, how, t.hold,
-                        t.area, t.placeName);
+                    if (Settings::Get().captureVerbose) {  // 1.3.2: the hold map is verbose-only
+                        logger::info("Bounty: faction {:08X} '{}': {} -> hold {:08X}, town {:08X} '{}'.", f->GetFormID(), t.name, how,
+                            t.hold, t.area, t.placeName);
+                    }
                 }
                 g_tracks.push_back(std::move(t));
             }
             logger::info("Bounty: {} crime factions read every second ({} named, {} of them with a place; unnamed ones are never boxed).",
                 g_tracks.size(), named, placed);
+            {
+                std::scoped_lock lock(g_lineLock);
+                g_lineNames.clear();
+                for (const auto& t : g_tracks) {
+                    if (!t.name.empty()) {
+                        g_lineNames.push_back(Lower(t.name));
+                    }
+                }
+            }
             g_built = true;
         }
 
@@ -290,7 +309,9 @@ namespace QSO::Bounty
                 for (const auto& t : g_tracks) {
                     if (t.last && !t.name.empty()) {
                         ++wanted;
-                        logger::info("Bounty: baseline '{}' {} gold ({} violent).", t.name, t.last, Violent(t.faction));
+                        if (Settings::Get().captureVerbose) {
+                            logger::info("Bounty: baseline '{}' {} gold ({} violent).", t.name, t.last, Violent(t.faction));
+                        }
                     }
                 }
                 logger::info("Bounty: baseline taken ({} with a bounty); changes from now on get boxes.", wanted);
@@ -346,7 +367,7 @@ namespace QSO::Bounty
                 const bool crimeish = words || low.find("bount") != std::string::npos || low.find("crime") != std::string::npos;
                 const int  value = a_event->value;
                 SKSE::GetTaskInterface()->AddTask([name, value, words, crimeish] {
-                    if (crimeish) {
+                    if (crimeish && Settings::Get().captureVerbose) {
                         logger::info("Bounty: tracked stat '{}' = {}{}.", name, value, words ? std::format(" (hint: {})", words) : "");
                     }
                     if (words) {
@@ -429,11 +450,13 @@ namespace QSO::Bounty
     {
         const bool was = g_gameReady;
         g_gameReady = false;
+        g_linesLive = false;
         for (auto& t : g_tracks) {
             t.settling = false;  // a change seen while the world was unloading is not a real change
         }
         g_hint = {};
-        const auto dropped = Boxes::DropHeldQuests(R"("kind":"bounty)");
+        // 1.3.2: also the ones still waiting behind a loading screen in Nearby (not yet handed to Boxes).
+        const auto dropped = Boxes::DropHeldQuests(R"("kind":"bounty)") + Nearby::DropPending(R"("kind":"bounty)");
         if (was || dropped) {
             logger::info("Bounty: paused ({}): no reading until a save is loaded; {} waiting bounty box(es) dropped.", a_why, dropped);
         }
@@ -449,6 +472,7 @@ namespace QSO::Bounty
         }
         g_baseline = true;
         g_gameReady = true;
+        g_linesLive = true;
         g_hint = {};
     }
 
@@ -480,7 +504,14 @@ namespace QSO::Bounty
         }
         try {
             const auto low = Lower(a_text);
-            return std::ranges::any_of(g_linePieces, [&](const std::string& p) { return low.find(p) != std::string::npos; });
+            if (!std::ranges::any_of(g_linePieces, [&](const std::string& p) { return low.find(p) != std::string::npos; })) {
+                return false;
+            }
+            if (!g_linesLive.load()) {
+                return false;  // paused or not built yet: no box would follow
+            }
+            std::scoped_lock lock(g_lineLock);
+            return std::ranges::any_of(g_lineNames, [&](const std::string& n) { return low.find(n) != std::string::npos; });
         } catch (...) {
             return false;
         }

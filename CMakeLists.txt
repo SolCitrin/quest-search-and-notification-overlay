@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(QuestSearchOverlay VERSION 1.3.1 LANGUAGES CXX)
+project(QuestSearchOverlay VERSION 1.3.2 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "QuestSearchOverlay requires Windows x64")
@@ -56,7 +56,9 @@ else()
     message(FATAL_ERROR "QSO_PARTS must be all or notify, not '${QSO_PARTS}'")
 endif()
 
-add_library(${QSO_TARGET} SHARED ${QSO_SOURCES})
+# 1.3.2: a VERSIONINFO resource (file version in the DLL's Properties).
+configure_file(src/version.rc.in "${CMAKE_CURRENT_BINARY_DIR}/version.rc" @ONLY)
+add_library(${QSO_TARGET} SHARED ${QSO_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
 set(QSO_PRISMA_DIR "" CACHE PATH "Pinned PrismaUI SDK (PrismaUI_API.h)")
 if(NOT EXISTS "${QSO_PRISMA_DIR}/PrismaUI_API.h")
     message(FATAL_ERROR "Set QSO_PRISMA_DIR to the folder holding PrismaUI_API.h")

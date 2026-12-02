@@ -99,7 +99,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version = REL::Version{ 1, 3, 1, 0 },
+    .Version = REL::Version{ 1, 3, 2, 0 },
     .Name = QSO_PLUGIN_NAME ""sv,
     .Author = "SolCitrin"sv,
     .StructCompatibility = SKSE::StructCompatibility::Independent,

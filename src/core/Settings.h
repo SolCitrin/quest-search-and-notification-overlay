@@ -41,7 +41,7 @@ namespace QSO::Settings
         // Crime (1.3.0, INI section [Crime])
         bool          bountyArrive = true;     // bNotifyBountyArrive: "Wanted - The Rift: Bounty 50 gold" in a town of that hold
         bool          bountyChange = true;     // bNotifyBountyChange: a box when a bounty changes (2 s after the last change)
-        int           bountyLogMinutes = 10;   // iBountyCostLogMinutes (INI only, 0 = off): poll timing line every N minutes
+        int           bountyLogMinutes = 0;    // iBountyCostLogMinutes (INI only, 0 = off): poll timing line every N minutes
     };
 
     // Reads Data/SKSE/Plugins/QuestSearchOverlay.ini (QSO_FILE_STEM.ini) (missing file or keys = defaults), then the player's own choices

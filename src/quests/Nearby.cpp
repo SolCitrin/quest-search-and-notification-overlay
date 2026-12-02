@@ -601,6 +601,20 @@ namespace QSO::Nearby
             v.boxStyle ? "QSO boxes" : "game notifications");
     }
 
+    std::size_t DropPending(std::string_view a_prefix)
+    {
+        std::size_t boxes = 0;
+        std::erase_if(g_pending, [&](const Message& m) {
+            const bool all = !m.boxes.empty() &&
+                             std::ranges::all_of(m.boxes, [&](const std::string& b) { return b.starts_with(a_prefix); });
+            if (all) {
+                boxes += m.boxes.size();
+            }
+            return all;
+        });
+        return boxes;
+    }
+
     void OnGameLoaded()
     {
         g_area = 0;  // no "leaving" message for the place the previous save was in

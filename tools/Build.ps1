@@ -1,7 +1,7 @@
 # Builds QuestSearchOverlay.dll and stages an MO2-ready mod folder under dist\.
 # Dependencies go in deps\ (see README.md, "Building"). -Parts notify compiles core + capture only
 # (HUDNotificationReplacer.dll) into build-notify-ng16\; it is not packaged.
-param([string]$PackageName = 'Quest Search and Notification Overlay 1.3.1', [ValidateSet('all', 'notify')][string]$Parts = 'all')
+param([string]$PackageName = 'Quest Search and Notification Overlay 1.3.2', [ValidateSet('all', 'notify')][string]$Parts = 'all')
 # 'Continue', not 'Stop': in Windows PowerShell 5.1 a native tool's stderr line (CMake's status messages)
 # becomes an error record, which 'Stop' turns into a failure. Failures are checked via $LASTEXITCODE / throw.
 $ErrorActionPreference = 'Continue'

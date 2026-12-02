@@ -534,7 +534,7 @@
   var history = null;    // {cap, total, entries[]} newest first; null = not asked yet / waiting
   var HOW = { 'box': '', 'vanilla': "game's own text", 'vanilla-disabled': "game's own text (switched off)",
     'vanilla-B612': "game's own text (B612)", 'vanilla-not-ready': "game's own text (page not ready)",
-    'bounty-replaced': 'replaced by the bounty box' };
+    'bounty-replaced': 'replaced by the bounty box', 'vanilla-icon': "game's own icon" };
 
   function stripTags(s) { return String(s || '').replace(/<[^<>]*>/g, ''); }
 

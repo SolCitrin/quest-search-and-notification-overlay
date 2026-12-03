@@ -32,6 +32,9 @@ namespace QSO::Boxes
 
     // The J overlay opened / closed (the view is shown while it is open; boxes wait).
     void SetPanelOpen(bool a_open);
+    // 1.3.3: another mod holds the input (an ImGui window such as IED, Outfit Distributor or SKSE Menu Framework hands
+    // the game an empty input list). Boxes wait as for a menu. Main thread (the input dispatch).
+    void SetOtherModHoldsInput(bool a_held);
     // The page reported "nothing on screen or waiting" for box id a_id.
     void OnIdle(std::uint64_t a_id);
 

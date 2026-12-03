@@ -1,4 +1,5 @@
 #include "InputHook.h"
+#include "Boxes.h"
 #include "Overlay.h"
 #include "QuestReader.h"
 #include "Settings.h"
@@ -495,16 +496,171 @@ namespace QSO::InputHook
             }
         };
 
+        // ---- 1.3.3: the open trigger is read LATE (Sasspiria's report, 2026-12-02) ---------------------------------
+        // The input hook sits outside every other input hook on purpose (main.cpp), so it sees keys before mods such as
+        // SKSE Menu Framework (Outfit Distributor), IED and other ImGui windows can hold them back while the player
+        // types there. Reading J there opened the overlay mid-typing. Now:
+        // - The Journal binding (keyboard J, pad Start) is taken inside the game's own MenuOpenHandler::ProcessButton
+        //   (ID 52249), the function vanilla J goes through (it checks the "Journal" user event and calls
+        //   OpenQuestsJournal on the key-down; read from the 1.6.1170 code 2026-12-02). Whatever stops vanilla J stops
+        //   the overlay too. The vtable slot differs (1.6.1170: 5, 1.7.104: 7), so it is found by the function's ID.
+        //   Missing ID or slot: the 1.3.2 early read stays (logged).
+        // - A custom key (iHotkey, bInterceptJournalKey=0) has no game handler: a plain input sink registered after the
+        //   game's own sees it only when no mod held it back. It is no longer hidden from the game (README).
+        // The early hook still owns everything while the overlay is open, and the release of a pad Start press.
+        constexpr std::uint64_t kMenuOpenVtableID = 215783;  // MenuOpenHandler vtable
+        constexpr std::uint64_t kMenuOpenButtonID = 52249;   // MenuOpenHandler::ProcessButton
+        std::atomic<bool>       g_lateHook{ false };
+        // Review fix: the key-down that opened the overlay late already reached other sinks (SKSE OnKeyDown, other
+        // mods), so the rest of that press (held / up) must reach them too, or a mod sees a key that never comes up.
+        // Main thread only (set and read during the input dispatch).
+        std::uint32_t           g_passKey = 0xFF;
+        // 1.3.3 (boxes over ImGui windows, TESTING-1.3.3-JKEY G): did this dispatch's input reach the late sink? An
+        // input list that leaves our early hook non-empty but arrives empty means a mod inside us is holding the input
+        // for its own window. Main thread only.
+        bool                    g_lateSaw = false;
+        bool                    g_inputHeld = false;
+        bool                    g_sinkAdded = false;  // the late sink is registered (without it, nothing is judged)
+
+        bool MenuControlsOn()
+        {
+            const auto controlMap = RE::ControlMap::GetSingleton();
+            return controlMap && controlMap->IsMenuControlsEnabled();
+        }
+
+        void OnJournalKeyIntercepted();
+
+        struct MenuOpenProcessButton
+        {
+            static bool thunk(RE::MenuOpenHandler* a_this, RE::ButtonEvent* a_event)
+            {
+                const auto userEvents = RE::UserEvents::GetSingleton();
+                if (a_event && userEvents && Settings::Get().interceptJournalKey && a_event->IsDown() &&
+                    a_event->QUserEvent() == userEvents->journal && !Overlay::IsOpen() && MenuControlsOn()) {
+                    const auto device = a_event->GetDevice();
+                    const bool inGame = InGameplay();
+                    const bool onMap = !inGame && InMap();
+                    if (inGame || onMap) {
+                        if (device == RE::INPUT_DEVICE::kGamepad) {
+                            // Start: decided on its release (the early hook watches for it): tap = overlay, hold = game menu.
+                            g_startCode = a_event->GetIDCode();
+                            g_startDownAt = std::chrono::steady_clock::now();
+                            g_lastOnMap = onMap;
+                            g_startPending = true;
+                            return true;
+                        }
+                        if (device == RE::INPUT_DEVICE::kKeyboard) {
+                            g_lastOnMap = onMap;
+                            g_openByPad = false;
+                            g_passKey = a_event->GetIDCode();
+                            SKSE::GetTaskInterface()->AddTask(OnJournalKeyIntercepted);
+                            return true;
+                        }
+                    }
+                }
+                return func(a_this, a_event);
+            }
+            static inline REL::Relocation<decltype(thunk)> func;
+        };
+
+        void InstallLateHook()
+        {
+            std::uint64_t vtOff = 0;
+            std::uint64_t fnOff = 0;
+            {
+                const REL::Offset2ID ids;  // never fatal on a missing ID (unlike REL::ID)
+                for (const auto& m : ids) {
+                    if (m.id == kMenuOpenVtableID) {
+                        vtOff = m.offset;
+                    } else if (m.id == kMenuOpenButtonID) {
+                        fnOff = m.offset;
+                    }
+                }
+            }
+            const auto base = REL::Module::get().base();
+            if (vtOff == 0 || fnOff == 0) {
+                logger::warn("Journal key: Address Library ID {} or {} is missing on this game version; J is read early "
+                             "(as in 1.3.2), so it can open the overlay while another mod's window holds the keyboard.",
+                    kMenuOpenVtableID, kMenuOpenButtonID);
+                return;
+            }
+            const auto vtable = reinterpret_cast<const std::uintptr_t*>(base + vtOff);
+            // Only the one known slot (review: a scan could match a neighbouring vtable): 5, or 7 from 1.7.99 on (two
+            // virtuals were added before it; CommonLib's kAE1799AddedVFuncCount). Checked 1.6.1170: 5, 1.7.104: 7.
+            const std::size_t slot = REL::Module::get().version() >= REL::Version(1, 7, 99, 0) ? 7 : 5;
+            if (vtable[slot] != base + fnOff) {
+                logger::warn("Journal key: MenuOpenHandler::ProcessButton (SkyrimSE+{:X}) is not in slot {} of its vtable "
+                             "(SkyrimSE+{:X}) (another mod hooked it first?); J is read early, as in 1.3.2.",
+                    fnOff, slot, vtOff);
+                return;
+            }
+            REL::Relocation<std::uintptr_t> vt{ REL::Offset(vtOff) };
+            MenuOpenProcessButton::func = vt.write_vfunc(slot, MenuOpenProcessButton::thunk);
+            g_lateHook = true;
+            logger::info("Journal key: read late, in the game's MenuOpenHandler::ProcessButton (vtable SkyrimSE+{:X} "
+                         "slot {}); anything that keeps J from the game keeps it from the overlay too.",
+                vtOff, slot);
+        }
+
+        // iHotkey (bInterceptJournalKey=0): an ordinary input sink, after the game's own and every mod's input hook.
+        class HotkeySink : public RE::BSTEventSink<RE::InputEvent*>
+        {
+        public:
+            static HotkeySink* GetSingleton()
+            {
+                static HotkeySink singleton;
+                return &singleton;
+            }
+
+            RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_events,
+                RE::BSTEventSource<RE::InputEvent*>*) override
+            {
+                if (a_events && *a_events) {
+                    g_lateSaw = true;  // input got past every mod's input hook
+                }
+                const auto& s = Settings::Get();
+                if (!a_events || s.interceptJournalKey || s.hotkey == 0 || Overlay::IsOpen()) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                for (auto e = *a_events; e; e = e->next) {
+                    if (e->GetEventType() != RE::INPUT_EVENT_TYPE::kButton || e->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+                        continue;
+                    }
+                    const auto button = static_cast<RE::ButtonEvent*>(e);
+                    if (button->GetIDCode() == s.hotkey && button->IsDown()) {
+                        const bool inGame = InGameplay();
+                        const bool onMap = !inGame && InMap();
+                        if (inGame || onMap) {
+                            g_lastOnMap = onMap;
+                            g_openByPad = false;
+                            g_passKey = s.hotkey;
+                            SKSE::GetTaskInterface()->AddTask(OnJournalKeyIntercepted);
+                        }
+                        break;
+                    }
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+
         void OnJournalKeyIntercepted()
         {
             const auto n = ++g_interceptCount;
             const bool onMap = g_lastOnMap.load();
             if (g_openByPad.load()) {
-                logger::info("Overlay button (gamepad 0x{:04X}, the Journal binding) tapped {} (#{}); the game did not see it.",
-                    g_startCode.load(), onMap ? "on the map" : "in gameplay", n);
+                logger::info("Overlay button (gamepad 0x{:04X}, the Journal binding) tapped {} (#{}); {}.",
+                    g_startCode.load(), onMap ? "on the map" : "in gameplay", n,
+                    g_lateHook.load() ? "taken in the game's own Journal handler (the vanilla journal did not see it)"
+                                      : "the game did not see it");
+            } else if (!Settings::Get().interceptJournalKey) {
+                logger::info("Overlay key (scan code 0x{:02X}, iHotkey) pressed {} (#{}); read after every mod's input "
+                             "hook, so the game sees it too.",
+                    TriggerKey(onMap), onMap ? "on the map" : "in gameplay", n);
             } else {
-                logger::info("Overlay key (scan code 0x{:02X}, {}) pressed {} (#{}); the game did not see it.", TriggerKey(onMap),
-                    Settings::Get().interceptJournalKey ? "the Journal binding" : "iHotkey", onMap ? "on the map" : "in gameplay", n);
+                logger::info("Overlay key (scan code 0x{:02X}, the Journal binding) pressed {} (#{}); {}.",
+                    TriggerKey(onMap), onMap ? "on the map" : "in gameplay", n,
+                    g_lateHook.load() ? "taken in the game's own Journal handler (the vanilla journal did not see it)"
+                                      : "the game did not see it");
             }
             if (onMap && !g_mapKeysLogged.exchange(true)) {
                 logger::info("Journal key rows: map 0x{:02X}, gameplay 0x{:02X} (0xFF = unbound; on the map the map row "
@@ -520,10 +676,14 @@ namespace QSO::InputHook
         {
             bool       intercepted = false;
             const bool overlayOpen = Overlay::IsOpen();
-            const auto gameKey = TriggerKey(false);
-            const auto mapKey = Settings::Get().openOnMap ? TriggerKey(true) : 0xFFu;
+            // 1.3.3: with the late hook, keys that OPEN the overlay are read late (see InstallLateHook); here only the
+            // early fallback (no late hook) reads them. A custom key (iHotkey) is always read late (HotkeySink).
+            const bool late = g_lateHook.load();
+            const bool earlyKeys = !late && Settings::Get().interceptJournalKey;
+            const auto gameKey = earlyKeys ? TriggerKey(false) : 0xFFu;
+            const auto mapKey = earlyKeys && Settings::Get().openOnMap ? TriggerKey(true) : 0xFFu;
             const bool padOpens = Settings::Get().interceptJournalKey;  // the pad's Journal button follows the same switch
-            if (!overlayOpen && gameKey == 0xFF && mapKey == 0xFF && !padOpens && !g_padSwallowing) {
+            if (!overlayOpen && gameKey == 0xFF && mapKey == 0xFF && !padOpens && !g_padSwallowing && !g_startPending) {
                 return false;
             }
             unsigned   blockedNow = 0;
@@ -570,7 +730,9 @@ namespace QSO::InputHook
                     // hold opens the vanilla Journal Menu (the pad's pause menu). The whole press is kept from the
                     // game and decided on its release.
                     const auto button = static_cast<RE::ButtonEvent*>(event);
-                    if (button->IsDown()) {
+                    if (button->IsDown() && late) {
+                        // 1.3.3: the down is taken late (MenuOpenProcessButton); only its release is decided here.
+                    } else if (button->IsDown()) {
                         const bool inGame = InGameplay();
                         const bool onMap = !inGame && InMap();
                         if ((inGame || onMap) && IsPadJournal(button, onMap)) {
@@ -580,7 +742,9 @@ namespace QSO::InputHook
                             drop = true;
                         }
                     } else if (g_startPending && button->GetIDCode() == g_startCode) {
-                        drop = true;  // held or released part of the Start press
+                        // held or released part of the Start press. Late mode: the down reached other sinks, so the
+                        // rest passes too (review fix); the game's journal handler ignores all but a down.
+                        drop = !late;
                         if (!button->IsPressed()) {
                             g_startPending = false;
                             const bool inGame = InGameplay();
@@ -604,7 +768,21 @@ namespace QSO::InputHook
                     if (type == RE::INPUT_EVENT_TYPE::kChar ||
                         (type == RE::INPUT_EVENT_TYPE::kButton && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard)) {
                         drop = true;
-                        ++blockedNow;
+                        if (type == RE::INPUT_EVENT_TYPE::kButton && g_passKey != 0xFF &&
+                            static_cast<RE::ButtonEvent*>(event)->GetIDCode() == g_passKey &&
+                            !static_cast<RE::ButtonEvent*>(event)->IsDown()) {
+                            // 1.3.3 review fix: the held / up rest of the late-read press that opened the overlay.
+                            drop = false;
+                            if (!static_cast<RE::ButtonEvent*>(event)->IsPressed()) {
+                                g_passKey = 0xFF;
+                            }
+                        } else {
+                            ++blockedNow;
+                            if (type == RE::INPUT_EVENT_TYPE::kButton &&
+                                static_cast<RE::ButtonEvent*>(event)->GetIDCode() == g_passKey) {
+                                g_passKey = 0xFF;  // a new press of that key inside the overlay is the overlay's
+                            }
+                        }
                         if (type == RE::INPUT_EVENT_TYPE::kButton) {
                             const auto button = static_cast<RE::ButtonEvent*>(event);
                             if (button->GetIDCode() == 0x01 && button->IsDown()) {  // Esc
@@ -664,7 +842,20 @@ namespace QSO::InputHook
                     // Runs on the main thread already, but defer UI work until after dispatch.
                     SKSE::GetTaskInterface()->AddTask(OnJournalKeyIntercepted);
                 }
+                // 1.3.3: ANY input left after our own filter counts (jkey4; jkey3 counted only mouse / stick / typed
+                // characters and missed a window opened by a key with the mouse kept still, H2). A mod that eats one
+                // hotkey looks like a hold too, but only until the next input reaches the game: a box waits a moment,
+                // it is never dropped.
+                const bool steady = g_sinkAdded && a_events && *a_events && !Overlay::IsOpen();
+                g_lateSaw = false;
                 func(a_dispatcher, a_events);
+                if (steady || (g_inputHeld && g_lateSaw)) {
+                    const bool heldNow = !g_lateSaw;
+                    if (heldNow != g_inputHeld) {
+                        g_inputHeld = heldNow;
+                        Boxes::SetOtherModHoldsInput(heldNow);
+                    }
+                }
             }
             static inline REL::Relocation<decltype(thunk)> func;
         };
@@ -711,6 +902,7 @@ namespace QSO::InputHook
                      "(a different value from the vanilla one means another mod hooked first and we chain to it).",
             target.address() - REL::Module::get().base(),
             DispatchInputEvent::func.address() - REL::Module::get().base());
+        InstallLateHook();  // 1.3.3: needs the early hook (it decides the pad Start release)
         return true;
     }
 
@@ -724,6 +916,15 @@ namespace QSO::InputHook
         if (const auto modEvents = SKSE::GetModCallbackEventSource()) {
             modEvents->AddEventSink(ModEventSink::GetSingleton());
             logger::info("Listening for the mod event {} (opens the overlay).", kOpenEvent);
+        }
+        // 1.3.3: the custom key (iHotkey) is read by an input sink, after every mod's input hook.
+        if (const auto input = RE::BSInputDeviceManager::GetSingleton()) {
+            input->AddEventSink(HotkeySink::GetSingleton());
+            g_sinkAdded = true;  // also tells when another mod's window holds the input (boxes wait)
+            if (!Settings::Get().interceptJournalKey) {
+                logger::info("Custom overlay key 0x{:02X} (iHotkey): read after every mod's input hook; the game sees it too.",
+                    Settings::Get().hotkey);
+            }
         }
     }
 

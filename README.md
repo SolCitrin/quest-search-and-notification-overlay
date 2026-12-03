@@ -21,7 +21,7 @@ or [Nexus Mods, mod 200828](https://www.nexusmods.com/skyrimspecialedition/mods/
 - **Quest boxes:** a box when a quest updates, and when you arrive at or leave a town with open objectives, or come
   near one.
 - **Game notifications as boxes (on by default; one switch on the Settings page turns them off):** the game's own
-  top-left lines ("Gold added", "Autosaving...") become boxes in the same stack. The boxes wait while a menu, a loading screen or another mod's UI page (Prisma UI or Magelight UI) is open. Lines that the B612 notification
+  top-left lines ("Gold added", "Autosaving...") become boxes in the same stack. The boxes wait while a menu, a loading screen or another mod's UI page (Prisma UI or Magelight UI) is open, and while another mod's window has the keyboard and mouse (IED, Outfit Distributor, SKSE Menu Framework...). Lines that the B612 notification
   manager handles are passed through to it.
 - **Notifications tab:** a history of everything that popped up in this game session, newest first, with times.
 - **Colour presets:** 29 looks in 7 groups (Classic, Factions, Ruins and realms, Peoples, Holds, Other worlds,

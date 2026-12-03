@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(QuestSearchOverlay VERSION 1.3.2 LANGUAGES CXX RC)
+project(QuestSearchOverlay VERSION 1.3.3 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "QuestSearchOverlay requires Windows x64")

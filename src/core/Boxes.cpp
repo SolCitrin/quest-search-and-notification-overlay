@@ -21,6 +21,7 @@ namespace QSO::Boxes
         std::uint64_t         boxSeq = 0;           // id of the newest box sent to the page
         std::set<std::string> blockers;             // open menus that hold the boxes
         bool                  settling = false;     // the 2 s after a loading screen / fade
+        bool                  inputHeld = false;    // 1.3.3: another mod holds the input (an ImGui window is open)
         std::uint32_t         settleGen = 0;
         std::atomic<bool>     captureHooked{ false };
         std::atomic<bool>     b612Present{ false };
@@ -67,11 +68,14 @@ namespace QSO::Boxes
             return menu && menu->menuFlags.any(F::kPausesGame, F::kUsesCursor, F::kModal);
         }
 
-        bool Holding() { return panelOpen || !blockers.empty() || settling; }
+        bool Holding() { return panelOpen || !blockers.empty() || settling || inputHeld; }
 
         std::string HoldList()
         {
             std::string out = panelOpen ? "the J overlay" : "";
+            if (inputHeld) {
+                out += out.empty() ? "another mod's window (it holds the input)" : ", another mod's window (it holds the input)";
+            }
             for (const auto& b : blockers) {
                 out += out.empty() ? b : ", " + b;
             }
@@ -328,6 +332,21 @@ namespace QSO::Boxes
             UpdateVisibility();
         } else {
             Release("the J overlay closed");  // waits on for the focus menu's own close event, if it is still open
+        }
+    }
+
+    void SetOtherModHoldsInput(bool a_held)
+    {
+        if (a_held == inputHeld) {
+            return;
+        }
+        inputHeld = a_held;
+        logger::info("Boxes: another mod's window {} the input{}.", a_held ? "holds" : "no longer holds",
+            a_held ? " (boxes wait; on-screen boxes pause)" : "");
+        if (a_held) {
+            UpdateVisibility();
+        } else {
+            Release("another mod's window let go of the input");
         }
     }
 

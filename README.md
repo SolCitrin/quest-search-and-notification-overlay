@@ -4,7 +4,6 @@ An SKSE plugin with a Prisma UI page for Skyrim (versions 1.6.1170 and 1.7.104).
 searchable quest overlay, and shows the game's top-left notifications as readable boxes that stay on screen.
 
 **Download:** [ModHold](https://modholdmods.com/g/skyrim-se/mods/2145/qsno-quest-search-and-notification-overlay)
-or [Nexus Mods, mod 200828](https://www.nexusmods.com/skyrimspecialedition/mods/200828)
 
 ## Features
 - **Quest overlay (J, or Start on a controller):** every open quest with its objectives, place and journal text, grouped by type.
@@ -44,11 +43,11 @@ or [Nexus Mods, mod 200828](https://www.nexusmods.com/skyrimspecialedition/mods/
   - **Not for Skyrim SE 1.5.97 or Skyrim VR:** on those it declines to load and writes a line to its log.
   - Other 1.6.x / 1.7.x versions are untested.
 - [SKSE64](https://skse.silverlock.org/) for your game version.
-- [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444) (All in One).
-- **[Prisma UI](https://www.nexusmods.com/skyrimspecialedition/mods/148718) (required):** 1.4.1 or newer on 1.6.1170;
+- Address Library for SKSE Plugins (All in One).
+- **Prisma UI (required):** 1.4.1 or newer on 1.6.1170;
   1.5.0 or newer on 1.7.104 (Prisma UI's first build for 1.7). Tested with 1.4.1 and 1.5.1. Without it the J key
   opens nothing (the pause menu's Quests tab still works).
-- Optional: [TweenMenu Overhaul](https://www.nexusmods.com/skyrimspecialedition/mods/143275) 1.2.1 or newer.
+- Optional: TweenMenu Overhaul 1.2.1 or newer.
 
 **Keyboard or controller.** On a controller, Start (your Journal button) opens the overlay and holding it opens the
 game's pause menu; typing a search needs a keyboard. The controller layout is fixed and uses Xbox button names.

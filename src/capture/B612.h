@@ -1,6 +1,6 @@
 #pragma once
 
-// B612 NotificationManager (Nexus 127701; Feeding Perk Notification depends on it). Mods register lines with
+// B612 NotificationManager (Feeding Perk Notification depends on it). Mods register lines with
 // it inside the HUD movie; B612 then hides them or turns them into mod events, working on vanilla's MessageArray. A line
 // we take never reaches that array, so a line B612 claims is passed on to vanilla untouched
 // and B612 handles it exactly as without this capture.

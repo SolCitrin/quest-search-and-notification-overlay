@@ -3,7 +3,7 @@
 	<Name>Quest Search and Notification Overlay</Name>
 	<Author>SolCitrin</Author>
 	<Version>1.3.3</Version>
-	<Website>https://modholdmods.com/g/skyrim-se/mods/2145/qsno-quest-search-and-notification-overlay</Website>
+	<Website>https://github.com/SolCitrin/quest-search-and-notification-overlay</Website>
 	<Description>A fast, searchable quest overlay in place of the journal (J, or Start on a controller), quest boxes near your objectives, and optional boxes for the game's top-left notifications. Needs SKSE, Address Library and Prisma UI.</Description>
 	<Groups>
 		<element>User Interface</element>

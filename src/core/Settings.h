@@ -17,6 +17,9 @@ namespace QSO::Settings
         bool          rememberSearch = false;  // keep the search text and filters between opens
         int           maxObjectives = 3;  // current objectives shown under each quest (1..10)
         bool          groupHeadings = true;  // 0.13.0: the list is grouped under quest-type headings (Main, Daedric, ...)
+        bool          showReady = true;      // 1.4.0 bShowReady: READY tag + Ready tab ("Ready to turn in")
+        int           textScale = 100;       // 1.5.0 iTextScale: the J overlay's text size in percent, 100..200 (boxes: iBoxScale)
+        bool          fullscreen = false;    // 1.5.0 bFullscreen: the J overlay fills the whole screen
         // Nearby quests (0.10.0)
         bool          notifyArrive = true;   // "2 quests here in Riften" when you enter a town / dungeon with work there
         bool          notifyLeave = true;    // "Leaving Riften: 2 objectives still here (...)" when you leave it
@@ -32,6 +35,14 @@ namespace QSO::Settings
         int           boxScale = 100;        // percent, 50..200
         int           maxBoxes = 5;          // 1..10 on screen at once (quest boxes and game lines: one stack)
         int           minBoxSeconds = 3;     // 0.17.0: 1..30, least time on screen before a waiting box may push one off
+        // 1.5.0 R2 iOverMenuStyle (replaces the 1.5.0 bBoxesOverMenus: 0 -> 1, 1 -> 2): 1 = boxes wait for menus; 2 = boxes show
+        // over the gameplay menus (Boxes.cpp PassesOver list); 3 = over everything except the loading screen (and the main menu)
+        int           overMenuStyle = 1;
+        bool          groupTimers = true;      // 1.5.0 R2 bGroupTimers: iBoxSeconds sets every kind (quest boxes, bounty boxes, game lines)
+        bool          longNoteTime = true;     // 1.5.0 R3 bLongNoteTime: long boxes get extra time by themselves (+0.3 s per word past 8)
+                                               // and a game line the 3 s merge hold; off = every box stays exactly its timer
+        int           bountySeconds = 8;       // 1.5.0 R2 iBountySeconds, 1..60: bounty boxes (used when bGroupTimers is off)
+        bool          mergeSame = true;        // 1.5.0 bMergeSame: identical boxes merge into one with a count "(x3)"
         // Game notifications (0.16.0, the merged HUD Notification Replacer; INI section [Capture])
         bool          captureEnabled = true;   // 1.3.1: on by default. [Capture] bEnabled: the game's white lines become boxes. The hook is put in
                                                // at startup only if this is on then; switching it off works at once.

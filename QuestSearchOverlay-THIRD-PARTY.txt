@@ -142,7 +142,7 @@ DirectXTK, October 2025 (https://github.com/microsoft/DirectXTK)
     SOFTWARE
 
 ==============================================================================
-Prisma UI API header, PrismaUI_API.h (https://www.nexusmods.com/skyrimspecialedition/mods/148718)
+Prisma UI API header, PrismaUI_API.h
 ==============================================================================
 Copyright (c) 2025 Prisma UI. The header is published for modders to copy into their own projects; Prisma UI itself
 is a separate mod under the Prisma UI License and is not included in this package. Install Prisma UI separately.

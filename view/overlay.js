@@ -15,6 +15,9 @@
 // 0.17.0: the Notifications tab (single view 'history') sends 'history'; the plugin answers window.qsoHistory(json):
 //   {"cap":300,"total":N,"entries":[{"n","real":"20:14:05","game":"8:14 PM, 17 Last Seed","kind":"quest"|"game","how",
 //   "folded", quest fields or "text"}]} newest first. Settings key iMinBoxSeconds (Min time on screen, 1-30).
+// 1.4.0: each quest has "oldRun" (an earlier, finished run of a quest that restarts: never pinned or hidden, filed
+//   with Completed), "ready" and "readyWhy" (Ready to turn in; only while settings.bShowReady is on). Single view
+//   'ready' (the Ready tab); the page sends 'refresh' after switching bShowReady on.
 // JS -> C++: window.qsoCommand('close' | 'track:<formID hex>:<1|0>' | 'untrackall' |
 //            'map:<formID hex>:<instance>:<objective index>' |
 //            0.11.0: 'toasts:idle:<newest box id>' | 'settings:<key>=<n>;<key>=<n>' | 'settings:reset' | 'toasttest')
@@ -46,6 +49,7 @@
   var sortButton = document.getElementById('sort');
   var untrackButton = document.getElementById('untrackall');
   var nearbyButton = document.getElementById('nearby');
+  var readyButton = document.getElementById('ready');
   var here = { area: '', hold: '', placed: false, radius: 300, areaName: '', holdName: '' };  // where the player is, from the plugin
   // 0.14.0: '' = the combined tabs (Main / Side / Misc / Completed), else one single view: 'pinned', 'nearby' or 'hidden'.
   var single = '';
@@ -174,6 +178,11 @@
     return best < 0 ? -1 : Math.round(best / 10) * 10;
   }
 
+  // 1.4.0 Ready to turn in: from the plugin (C++ Ready.cpp); never for finished, hidden or earlier runs.
+  function readyOn() { return Number(settingsValues.bShowReady) !== 0; }  // missing = on (the default)
+  function isReady(q) { return readyOn() && q.ready && !q.done && !q.hidden; }
+  function readyTag() { return tag('Ready', 'tag-ready'); }
+
   function withMetres(label, q) { var m = nearestMetres(q); return m < 0 ? label : label + ' · ' + m + ' m'; }
   function nearTag(q) { return tag(withMetres('Near', q), 'tag-hold'); }
   function hereTag(q) { return tag(withMetres('Here', q), 'tag-here'); }
@@ -235,8 +244,12 @@
       typeName: String(raw.typeName || ''),
       bucket: bucketOf(raw.type),
       tracked: !!raw.tracked,
-      pinned: !!pinSet[String(raw.id || '')],
-      hidden: !!hiddenSet[String(raw.id || '')],
+      // 1.4.0: pins and hides belong to the current run; an earlier run never shows them.
+      pinned: !raw.oldRun && !!pinSet[String(raw.id || '')],
+      hidden: !raw.oldRun && !!hiddenSet[String(raw.id || '')],
+      oldRun: !!raw.oldRun,
+      ready: !!raw.ready,
+      readyWhy: String(raw.readyWhy || ''),
       done: !!raw.completed || !!raw.failed || leftover,
       failed: !!raw.failed,
       // "Finished": a misc quest that is still running but has no objective left to do (e.g. the vanilla
@@ -327,6 +340,7 @@
     tags.className = 'tags';
     if (quest.isNew) tags.appendChild(tag('New', 'tag-new'));
     if (quest.tracked) tags.appendChild(tag('Tracked', 'tag-tracked'));
+    if (isReady(quest)) tags.appendChild(readyTag());
     if (quest.done) tags.appendChild(tag(quest.status, 'tag-done'));
     var near = nearness(quest);
     if (near === 2) tags.appendChild(hereTag(quest));
@@ -394,8 +408,40 @@
     return s;
   }
 
+  // 1.5.0 R2: a long list (Completed on its own can be 1000+ quests on a long save) is drawn in parts: the first
+  // ROW_CHUNK quest rows, then more as the list scrolls near its end or the selection moves past the drawn rows.
+  // Every render rebuilds the rows (each keystroke in the search box), so drawing only what can be seen keeps typing
+  // quick in Ultralight. visible[] still holds every quest, so counts, selection and the details pane are unchanged.
+  var ROW_CHUNK = 150;
+  var pendingRows = [];  // rows not drawn yet, in order: {q, words} or a heading {h, n, f}
+  function drawMore(atLeast) {
+    if (!pendingRows.length) return;
+    var want = Math.max(ROW_CHUNK, atLeast || 0);
+    var frag = document.createDocumentFragment();
+    var drawn = 0;
+    while (pendingRows.length && drawn < want) {
+      var it = pendingRows.shift();
+      if (it.q) { drawn += 1; frag.appendChild(renderRow(it.q, it.words)); }
+      else frag.appendChild(headingRow(it.h, it.n, it.f));
+    }
+    while (pendingRows.length && !pendingRows[0].q && (pendingRows.length === 1 || !pendingRows[1].q)) {
+      var h = pendingRows.shift();  // folded groups' headings right after the last drawn row (no rows of their own)
+      frag.appendChild(headingRow(h.h, h.n, h.f));
+    }
+    list.appendChild(frag);
+  }
+  // Quest row `index` of visible[] is in the list (drawn).
+  function ensureDrawn(index) {
+    var have = list.querySelectorAll('li.quest').length;
+    if (index >= have && pendingRows.length) drawMore(index - have + 1 + 20);
+  }
+  scroll.addEventListener('scroll', function () {
+    if (pendingRows.length && scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - scroll.clientHeight) drawMore(0);
+  });
+
   function render(resetScroll) {
     var words = tokens();
+    var keepDrawn = resetScroll ? 0 : list.querySelectorAll('li.quest').length;  // a re-render keeps what was drawn
     columnsEl.classList.toggle('history-mode', single === 'history');
     panel.classList.toggle('history-on', single === 'history');  // 0.17.1: footer key hints
     panel.classList.toggle('hidden-on', single === 'hidden');    // 1.1.0: "R3 unhide" on the Hidden tab
@@ -406,7 +452,15 @@
     } else if (single === 'nearby') {
       // Nearby mode ignores the type filters: everything with work in this town first, then what is within the radius.
       visible = quests.filter(function (q) { return nearness(q) > 0 && matches(q, words); });
-      visible.sort(function (a, b) { return (nearness(b) - nearness(a)) || (quests.indexOf(a) - quests.indexOf(b)); });
+      visible.sort(function (a, b) {
+        return (nearness(b) - nearness(a)) || (isReady(b) - isReady(a)) || (quests.indexOf(a) - quests.indexOf(b));
+      });
+    } else if (single === 'ready') {
+      // 1.4.0: what you can hand in now; where you are first (here, then near), then tracked, then the list order.
+      visible = quests.filter(function (q) { return isReady(q) && matches(q, words); });
+      visible.sort(function (a, b) {
+        return (nearness(b) - nearness(a)) || (b.tracked - a.tracked) || (quests.indexOf(a) - quests.indexOf(b));
+      });
     } else if (single) {
       // 0.14.0 Pinned / Hidden: every quest of that kind, finished ones last (quests[] is in sort order).
       visible = quests.filter(function (q) { return inSingle(q, single) && matches(q, words); });
@@ -414,13 +468,14 @@
       visible = quests.filter(function (q) { return inCombined(q) && matches(q, words); });
     }
     while (list.firstChild) list.removeChild(list.firstChild);
+    pendingRows = [];
     var frag = document.createDocumentFragment();
     if (single === 'history') {
       groupedNow = false;
       histShown.forEach(function (e) { frag.appendChild(historyRow(e, words)); });
     } else if (single) {
       groupedNow = false;  // the single views are flat lists; pinned rows keep their star
-      visible.forEach(function (q) { frag.appendChild(renderRow(q, words)); });
+      visible.forEach(function (q) { pendingRows.push({ q: q, words: words }); });
     } else {
       // 0.13.0: group order first, then the chosen sort (quests[] is already in sort order).
       var pos = {};
@@ -439,15 +494,16 @@
       visible.forEach(function (q) {
         if (q.group !== current) {
           current = q.group;
-          if (current) frag.appendChild(headingRow(current, counts[current], !openAll && !!folded[current]));
+          if (current) pendingRows.push({ h: current, n: counts[current], f: !openAll && !!folded[current] });
         }
         if (current && !openAll && folded[current]) return;
         shown.push(q);
-        frag.appendChild(renderRow(q, words));
+        pendingRows.push({ q: q, words: words });
       });
       visible = shown;  // keyboard selection moves over the shown rows only
     }
     list.appendChild(frag);
+    drawMore(keepDrawn);
     if (resetScroll) scroll.scrollTop = 0;
     if (selKey && selIndex() === -1) selKey = visible.length ? keyOf(visible[0]) : '';
     paintSelection();
@@ -460,6 +516,13 @@
     var nHere = quests.filter(function (q) { return nearness(q) === 2; }).length;
     var nNear = quests.filter(function (q) { return nearness(q) === 1; }).length;
     var nHidden = quests.filter(function (q) { return q.hidden; }).length;
+    var nReady = quests.filter(isReady).length;
+    if (readyButton) {
+      readyButton.style.display = readyOn() ? '' : 'none';  // inline: the stylesheet's display rules beat the attribute
+      readyButton.classList.toggle('glow', nReady > 0);
+      readyButton.title = nReady + ' quest' + (nReady === 1 ? '' : 's') + ' you can hand in now (you carry what the turn-in needs, ' +
+        'or the next step hands something over). Click to show only those.';
+    }
     singleTabs.forEach(function (t) {
       var v = t.getAttribute('data-view');
       if (v === 'history') {  // its count is known only once it has been opened in this game session
@@ -507,6 +570,11 @@
     } else if (visible.length === 0 && single === 'hidden') {
       empty.textContent = 'No hidden quests' + (words.length > 0 ? ' match "' + search.value.trim() + '"' : '') +
         '. Hide one with H or the Hide button on the right. Click HIDDEN again to see everything.';
+    } else if (visible.length === 0 && single === 'ready') {
+      empty.textContent = 'Nothing to hand in right now' + (words.length > 0 ? ' that matches "' + search.value.trim() + '"' : '') +
+        '. A quest shows here when you carry what its turn-in needs, or its next step hands something over. ' +
+        'Jobs like missives, favours and fetch quests show up here; story steps that only send you to talk to someone, ' +
+        'gold payments and bounties do not. Click READY again to see everything.';
     } else if (visible.length === 0 && single === 'nearby') {
       empty.textContent = (here.areaName ? 'Nothing to do in ' + here.areaName + ' or within ' + here.radius + ' m' : 'Nothing to do within ' + here.radius + ' m') +
         (words.length > 0 ? ' that matches "' + search.value.trim() + '"' : '') +
@@ -528,7 +596,7 @@
   }
 
   // ---- 0.14.0 tabs ----
-  var SINGLE_NAMES = { pinned: 'Pinned', nearby: 'Nearby', hidden: 'Hidden', history: 'Notifications' };
+  var SINGLE_NAMES = { pinned: 'Pinned', nearby: 'Nearby', ready: 'Ready', hidden: 'Hidden', history: 'Notifications' };
 
   // ---- 0.17.0 Notifications tab: this game session's notifications, from the plugin (memory only) ----
   var history = null;    // {cap, total, entries[]} newest first; null = not asked yet / waiting
@@ -582,9 +650,14 @@
   };
 
   // The combined tabs: Main / Side / Misc / Completed as switched on; hidden quests never.
+  // 1.5.0 R2 (user, TESTING-1.5.0 G2): Completed lit on its own = every completed quest of any type. Before, Completed
+  // only added the finished quests of the lit Main / Side / Misc tabs, so alone it showed nothing ("I don't expect
+  // players to remember every quest they completed").
+  function completedOnly() { return !!filters.done && !filters.main && !filters.side && !filters.misc; }
   function inCombined(q) {
     if (q.hidden) return false;
     if (q.done && !filters.done) return false;
+    if (completedOnly()) return !!q.done;
     return !!filters[q.bucket];
   }
 
@@ -592,6 +665,7 @@
     if (view === 'pinned') return q.pinned && !q.hidden;  // hidden wins: a hidden quest shows only under Hidden
     if (view === 'hidden') return q.hidden;
     if (view === 'nearby') return nearness(q) > 0;
+    if (view === 'ready') return isReady(q);
     return false;
   }
 
@@ -613,9 +687,10 @@
   // nearby. Tracking and map markers are left alone.
   function toggleHide(quest) {
     if (!quest) return;
+    if (quest.oldRun) { showToast('An earlier run of ' + quest.name + ': hide the current run instead.', 'off'); return; }
     var on = !quest.hidden;
     if (on) hiddenSet[quest.id] = true; else delete hiddenSet[quest.id];
-    quests.forEach(function (q) { if (q.id === quest.id) q.hidden = on; });
+    quests.forEach(function (q) { if (q.id === quest.id && !q.oldRun) q.hidden = on; });
     send('hide:' + quest.id + ':' + (on ? 1 : 0));
     showToast(on ? 'Hidden: ' + quest.name + '. It is under the Hidden tab now.' : 'Shown again: ' + quest.name, on ? 'off' : 'on');
     renderKeepingPlace(quest);
@@ -648,19 +723,25 @@
     if (q.isNew) meta.appendChild(tag('New', 'tag-new'));
     if (q.hidden) meta.appendChild(tag('Hidden', 'tag-done'));
     if (q.tracked) meta.appendChild(tag('Tracked', 'tag-tracked'));
+    if (isReady(q)) meta.appendChild(readyTag());
     if (q.done) meta.appendChild(tag(q.status, 'tag-done'));
+    if (q.oldRun) meta.appendChild(tag('Earlier run', 'tag-done'));
     var qNear = nearness(q);
     if (qNear === 2) meta.appendChild(hereTag(q));
     else if (qNear === 1) meta.appendChild(nearTag(q));
     if (q.leftover) detail.appendChild(textEl('p', 'd-hint', 'Still running in the game, but it has nothing left to do. The vanilla journal does not list it; it is filed with the completed quests here.'));
     meta.appendChild(tag(typeLabel(q), 'tag-type'));
     detail.appendChild(meta);
+    // 1.4.0 test (user 2026-12-04): no "Ready to turn in. <why>" line here; the READY tag and the objective say it.
+    if (q.oldRun) detail.appendChild(textEl('p', 'd-hint', 'An earlier run of a quest that started again (a new missive or job). It is filed with the completed quests; pin or hide the current run.'));
     var pinButton = textEl('button', 'chip action d-pinbutton' + (q.pinned ? ' on' : ''), q.pinned ? '\u2605 Unpin' : '\u2606 Pin to the top');
+    if (q.oldRun) pinButton.disabled = true;
     pinButton.type = 'button';
     pinButton.setAttribute('data-pin', '1');
     pinButton.title = q.pinned ? 'Remove the pin (P)' : 'Keep this quest at the top of the list, for this character (P)';
     detail.appendChild(pinButton);
     var hideButton = textEl('button', 'chip action d-hidebutton' + (q.hidden ? ' on' : ''), q.hidden ? 'Unhide' : 'Hide');
+    if (q.oldRun) hideButton.disabled = true;
     hideButton.type = 'button';
     hideButton.setAttribute('data-hide', '1');
     hideButton.title = q.hidden ? 'Show this quest in the other tabs again (H)' :
@@ -729,8 +810,10 @@
     var pad = typeof padMode !== 'undefined' && padMode;  // 1.1.0: pad button names while the pad is in use
     var trackText = q.tracked ? 'stop tracking' : 'track';
     var hint = textEl('p', 'd-hint', q.done && !q.tracked ? '' : (pad ? 'A: ' + trackText : 'Enter or click the quest: ' + trackText));
-    hint.textContent += (hint.textContent ? ' \u00b7 ' : '') + (pad ? 'X: ' : 'P or the star: ') + (q.pinned ? 'unpin' : 'pin') +
-      ' \u00b7 ' + (pad ? 'R3: ' : 'H: ') + (q.hidden ? 'unhide' : 'hide');
+    if (!q.oldRun) {  // 1.4.0: an earlier run can't be pinned or hidden
+      hint.textContent += (hint.textContent ? ' \u00b7 ' : '') + (pad ? 'X: ' : 'P or the star: ') + (q.pinned ? 'unpin' : 'pin') +
+        ' \u00b7 ' + (pad ? 'R3: ' : 'H: ') + (q.hidden ? 'unhide' : 'hide');
+    }
     detail.appendChild(hint);
     if (!q.mapObjective && !q.done) {
       detail.appendChild(textEl('p', 'd-hint', 'Nothing to show on the map: no open objective has a marker (the vanilla journal has no Show on Map for it either).'));
@@ -755,6 +838,7 @@
     quests.sort(function (a, b) {
       if (a.done !== b.done) return a.done ? 1 : -1;
       if (mode === 'tracked' && a.tracked !== b.tracked) return a.tracked ? -1 : 1;
+      if (mode === 'tracked' && isReady(a) !== isReady(b)) return isReady(a) ? -1 : 1;  // 1.4.0: then what you can hand in
       if (mode === 'newest' && a.isNew !== b.isNew) return a.isNew ? -1 : 1;
       if (mode === 'az') { var c = a.name.localeCompare(b.name); if (c) return c; }
       if (mode === 'type') {
@@ -773,8 +857,9 @@
   }
 
   function paintSelection() {
-    var rows = list.querySelectorAll('li.quest');  // heading rows are not selectable
     var at = selIndex();
+    if (at >= 0) ensureDrawn(at);  // 1.5.0 R2: a long list is drawn in parts
+    var rows = list.querySelectorAll('li.quest');  // heading rows are not selectable
     for (var i = 0; i < rows.length; i++) {
       if (i === at) rows[i].classList.add('sel'); else rows[i].classList.remove('sel');
     }
@@ -837,6 +922,7 @@
     jkeyLabel.textContent = keyLabel(journalCode);
     if (data.settings) settingsValues = data.settings;
     applySavedTheme();  // 1.2.0: the colour preset (boxes.js)
+    applyDisplay();  // 1.5.0: text size, full screen
     pinSet = {};
     (data.pins || []).forEach(function (id) { pinSet[String(id).toUpperCase()] = true; });
     hiddenSet = {};
@@ -865,6 +951,8 @@
     } else if (single === 'pinned' && !quests.some(function (q) { return inSingle(q, 'pinned'); })) {
       single = '';  // an empty single view would open on nothing (e.g. another save was loaded)
     } else if (single === 'hidden' && !quests.some(function (q) { return q.hidden; })) {
+      single = '';
+    } else if (single === 'ready' && !quests.some(isReady)) {
       single = '';
     }
     if (single === 'history') { history = null; send('history'); }
@@ -996,9 +1084,10 @@
   // 0.13.0: pins are per quest (all instances of a radiant quest share one), saved by the plugin in the co-save.
   function togglePin(quest) {
     if (!quest) return;
+    if (quest.oldRun) { showToast('An earlier run of ' + quest.name + ': pin the current run instead.', 'off'); return; }
     var on = !quest.pinned;
     if (on) pinSet[quest.id] = true; else delete pinSet[quest.id];
-    quests.forEach(function (q) { if (q.id === quest.id) q.pinned = on; });
+    quests.forEach(function (q) { if (q.id === quest.id && !q.oldRun) q.pinned = on; });
     send('pin:' + quest.id + ':' + (on ? 1 : 0));
     showToast((on ? 'Pinned: ' : 'Unpinned: ') + quest.name, on ? 'on' : 'off');
     renderKeepingPlace(quest);
@@ -1138,14 +1227,32 @@
     });
   });
 
+  // 1.5.0 R2 (B8): Esc steps back one level: an open preset list closes, Settings goes back to the quest list, the quest
+  // list closes the overlay. The plugin reads Esc itself too (the page may not get the key) and calls qsoEsc(); one
+  // press can reach both ways, so a second Esc within ESC_SAME_MS of the first is the same press.
+  var ESC_SAME_MS = 250;
+  var lastEsc = 0;
+  function onEsc() {
+    var now = Date.now();
+    if (now - lastEsc < ESC_SAME_MS) return;
+    lastEsc = now;
+    if (panel.hidden) return;
+    if (settingsOpen) {
+      if (themeListOpen) closeThemeList(false);
+      else { showSettings(false); if (padMode) paintPadFocus(); else search.focus(); }
+      return;
+    }
+    send('close');
+  }
+  window.qsoEsc = onEsc;
+
   document.addEventListener('keydown', function (event) {
     if (panel.hidden) return;
     if (settingsOpen) {  // the Settings page: Esc goes back to the quests (an open preset list first), J closes
       var sk = event.keyCode;
       if (event.key === 'Escape' || sk === 27) {
         event.preventDefault();
-        if (themeListOpen) closeThemeList(false);
-        else { showSettings(false); search.focus(); }
+        onEsc();
         return;
       }
       if (isJournalKey(event)) { event.preventDefault(); send('close'); return; }  // an open list's preview is dropped
@@ -1168,13 +1275,18 @@
     }
     if (event.key === 'Escape' || event.keyCode === 27) {
       event.preventDefault();
-      send('close');
+      onEsc();
       return;
     }
     var k = event.keyCode;
     var inBox = document.activeElement === search;
     if (inBox) {
-      if (event.key === 'ArrowDown' || event.key === 'Tab' || k === 40 || k === 9) {
+      if (event.key === 'ArrowUp' || k === 38) {  // 1.5.0 R2 (B9): up from the search box: the Settings button
+        event.preventDefault();
+        search.blur();
+        keyNav = true;
+        enterZone('gear', 0);
+      } else if (event.key === 'ArrowDown' || event.key === 'Tab' || k === 40 || k === 9) {
         event.preventDefault();
         leaveBox();
       } else if (event.key === 'Enter' || k === 13) {
@@ -1258,8 +1370,10 @@
   var POSITIONS = ['Top left', 'Top right', 'Middle left', 'Middle right', 'Bottom left', 'Bottom right'];
   var STEPS = {
     iBoxScale: { min: 50, max: 200, step: 10, unit: ' %' },
+    iTextScale: { min: 100, max: 200, step: 10, unit: ' %' },  // 1.5.0
     iBoxSeconds: { min: 1, max: 60, step: 1, unit: ' s' },
     iLineSeconds: { min: 1, max: 60, step: 1, unit: ' s' },
+    iBountySeconds: { min: 1, max: 60, step: 1, unit: ' s' },  // 1.5.0 R2
     iMaxBoxes: { min: 1, max: 10, step: 1, unit: '' },
     iMinBoxSeconds: { min: 1, max: 30, step: 1, unit: ' s' },
     iNearbyRadius: { min: 50, max: 5000, step: 50, unit: ' m' },
@@ -1272,6 +1386,13 @@
     settingsValues[key] = value;
     send('settings:' + key + '=' + value);
     if (key === 'bGroupHeadings') { sortQuests(); render(true); }
+    if (key === 'iTextScale' || key === 'bFullscreen') applyDisplay();  // 1.5.0
+    if (key === 'bShowReady') {  // 1.4.0: on = the plugin reads READY afresh; off = tags and tab go at once
+      if (value) send('refresh');
+      else if (single === 'ready') single = '';
+      sortQuests();
+      render(true);
+    }
     renderSettings();
     var saved = document.getElementById('s-saved');
     if (saved) {
@@ -1308,28 +1429,94 @@
     return box;
   }
 
+  // 1.5.0 R2: a timer that Group timers overrides: greyed out, showing the time that applies; clicks do nothing.
+  function greyStepper(key, fallback) {
+    var c = STEPS[key];
+    var box = textEl('span', 's-step', '');
+    var why = 'Group timers is on: "Each quest box stays" sets this';
+    box.appendChild(button('−', 'action off-limits', function () {}, why));
+    box.appendChild(textEl('span', 's-value s-grey', sv(key, fallback) + c.unit));
+    box.appendChild(button('+', 'action off-limits', function () {}, why));
+    return box;
+  }
+
+  // 1.5.0 R2 Over menu style: what each button does (the tip beside them).
+  var OVER_TITLES = { 1: 'Boxes wait for menus', 2: 'Boxes show over the gameplay menus', 3: 'Boxes show over everything except the loading screen' };
+  var OVER_TIPS = {
+    1: '#1: boxes wait until every menu is closed, then come out in order.',
+    2: '#2: boxes show during conversations, crafting, the inventory, containers, barter, gifts, training, lockpicking, favourites, magic and the map. They still wait for loading screens, the console, message boxes, books, the journal, sleep/wait, level-up and other mods\' menus.',
+    3: "#3: boxes show over everything except the loading screen: every menu, the console, books, the journal, other mods' windows. Only a loading screen (and the title menu) holds them. This quest overlay still pauses them while it is open."
+  };
+
   function toggle(key, label, title, fallback) {
     var on = sv(key, fallback === undefined ? 1 : fallback) !== 0;
     return button(label, on ? 'on' : '', function () { setSetting(key, on ? 0 : 1); }, title);
   }
 
+  // 1.5.0: the Settings page has tabs along the top (user sketch design/settings-tabs-sketch-2026-12-04.png): the
+  // selected tab joins the panel below like a folder tab. One entry per tab, a name and the function that fills its
+  // page; a new tab is one more entry here. Arrow keys / the D-pad: on the tab row Left / Right switch tabs, Down goes
+  // into the page; LB / RB switch tabs from anywhere (wrapping, like the quest tabs).
+  var SETTINGS_TABS = [
+    { name: 'Display', title: 'Colours, text size, full screen', fill: fillDisplay },
+    { name: 'Quest list', title: 'Headings, Ready to turn in, the Journal key on the map', fill: fillQuestList },
+    { name: 'Boxes', title: 'Where and how long boxes show, group timers, over menu style, merging repeats, game notifications', fill: fillBoxes },
+    { name: 'Messages', title: 'Which town, nearby and bounty messages you get', fill: fillMessages }
+  ];
+  var settingsTab = 0;
+  var settingsPage = null;  // the page of the selected tab (it scrolls; the tabs, buttons and key reminders stay)
+
   function group(title) {
     var g = textEl('div', 's-group', '');
     g.appendChild(textEl('h2', '', title));
-    settingsEl.appendChild(g);
+    settingsPage.appendChild(g);
     return g;
   }
 
-  function renderSettings() {
-    while (settingsEl.firstChild) settingsEl.removeChild(settingsEl.firstChild);
-    themeListOpen = false;
-    settingsEl.appendChild(buildLookGroup());  // 1.2.0
-    paintPicker();
+  function setSettingsTab(i, keepRing) {
+    var n = SETTINGS_TABS.length;
+    settingsTab = ((i % n) + n) % n;
+    if (themeListOpen) closeThemeList(false);
+    if (!keepRing) { padRow = 0; padCol = settingsTab; }
+    renderSettings();
+    if (settingsPage) settingsPage.scrollTop = 0;
+  }
+
+  function fillDisplay() {
+    settingsPage.appendChild(buildLookGroup());  // 1.2.0
+    var size = group('Size');
+    size.appendChild(row('Text size', stepper('iTextScale', 100),
+      'The whole quest overlay grows together. With big text the tab column scrolls on its own. The notification boxes have their own size (Boxes tab).'));
+    var full = textEl('span', 's-chips', '');
+    full.appendChild(toggle('bFullscreen', 'Fill the whole screen', 'The quest overlay covers the screen edge to edge instead of a centred panel', 0));
+    size.appendChild(row('Full screen', full, sv('bFullscreen', 0) !== 0 ? 'On: the overlay fills the screen.' : 'Off: a centred panel.'));
+  }
+
+  function fillQuestList() {
+    var listGroup = group('Quest list');
+    var listChips = textEl('span', 's-chips', '');
+    listChips.appendChild(toggle('bGroupHeadings', 'Group by quest type', 'Headings for Main, Civil War, Daedric, Side, Misc...; click one to fold it'));
+    listGroup.appendChild(row('Headings', listChips, sv('bGroupHeadings', 1) !== 0 ?
+      'Rows leave out their type badge: the heading says it. Pinned quests always come first.' :
+      'One flat list; pinned quests still come first.'));
+    var readyChips = textEl('span', 's-chips', '');
+    readyChips.appendChild(toggle('bShowReady', 'Show ready to turn in', 'A READY tag and a Ready tab for quests you can hand in now'));
+    listGroup.appendChild(row('Ready', readyChips, sv('bShowReady', 1) !== 0 ?
+      'READY: you carry what the turn-in conversation asks for, or the next step hands something over after an earlier one was done. Never for gold or bounties.' :
+      'No READY tags and no Ready tab.'));
+
+    var keyGroup = group('Journal key');
+    var keyChips = textEl('span', 's-chips', '');
+    keyChips.appendChild(toggle('bOpenOnMap', 'Open on the world map too', 'On the world map the Journal key opens this list instead of the game\'s journal; Show on map then moves the open map'));
+    keyGroup.appendChild(row('World map', keyChips, sv('bOpenOnMap', 1) !== 0 ? 'Takes effect at the next key press.' : 'On the map the key opens the game\'s own journal.'));
+  }
+
+  function fillBoxes() {
     var captureOn = sv('bCaptureEnabled', 1) !== 0;
     // 0.16.0: with game notifications on, quest messages always use boxes (the game's own line would be caught anyway).
     var boxesOn = sv('iBoxStyle', 1) !== 0 || captureOn;
 
-    var look = group('Notifications');
+    var look = group('Boxes');
     var style = textEl('span', 's-chips', '');
     if (captureOn) {
       var why = 'Game notifications are on: quest messages always use boxes';
@@ -1348,10 +1535,48 @@
       screen.appendChild(button(name, 'p' + i + (i === pos ? ' on' : ''), function () { setSetting('iBoxPosition', i); }));
     });
     look.appendChild(row('Position', screen, boxesOn ? 'Boxes slide in from that side and read oldest to newest, top to bottom. Game notifications use the same spot.' : 'Only for the boxes.'));
-    look.appendChild(row('Size', stepper('iBoxScale', 100)));
-    look.appendChild(row('Each quest box stays', stepper('iBoxSeconds', 8), 'Its clock runs only while it is on screen.'));
+    look.appendChild(row('Size', stepper('iBoxScale', 100), 'The boxes only; the quest overlay\'s text size is on the Display tab.'));
     look.appendChild(row('Most boxes at once', stepper('iMaxBoxes', 5), 'More wait their turn: then the oldest leaves early, one a second. None is dropped.'));
-    look.appendChild(row('Min time on screen', stepper('iMinBoxSeconds', 3), 'How long a box stays before a waiting one may push it off. Long boxes get a little more by themselves (at most 30 s). Missed one? The Notifications tab lists them all.'));
+
+    // 1.5.0 R2: every timer in one place (user: players may not know game lines have their own), and Group timers.
+    var times = group('How long boxes stay');
+    var grouped = sv('bGroupTimers', 1) !== 0;
+    var groupChips = textEl('span', 's-chips', '');
+    groupChips.appendChild(toggle('bGroupTimers', 'Group timers', 'One time for every kind of box: quest boxes, bounty boxes and game lines'));
+    times.appendChild(row('Timers', groupChips, grouped ?
+      'On: "Each quest box stays" sets every kind of box. The other two are greyed out.' :
+      'Off: quest boxes, game lines and bounty boxes each have their own time.'));
+    times.appendChild(row('Each quest box stays', stepper('iBoxSeconds', 8), grouped ?
+      'Every box: quest boxes, game lines and bounty boxes. Its clock runs only while it is on screen.' :
+      'Arriving, leaving, nearby and quest updates. Its clock runs only while it is on screen.'));
+    times.appendChild(row('Each game line stays', grouped ? greyStepper('iBoxSeconds', 8) : stepper('iLineSeconds', 6),
+      grouped ? 'Greyed out: Group timers is on.' :
+      "The game's own lines (items added, saving, other mods' messages)." +
+      (b612Present ? " Lines that B612 handles (the Feeding Perk) stay the game's own text." : '')));
+    times.appendChild(row('Each bounty box stays', grouped ? greyStepper('iBoxSeconds', 8) : stepper('iBountySeconds', 8),
+      grouped ? 'Greyed out: Group timers is on.' : 'Bounty changes and "Wanted" on arrival.'));
+    times.appendChild(row('Min time on screen', stepper('iMinBoxSeconds', 3), 'How long a box stays before a waiting one may push it off.' +
+      (sv('bLongNoteTime', 1) !== 0 ? ' Long boxes get a little more by themselves (at most 30 s).' : '') + ' Missed one? The Notifications tab lists them all.'));
+    // 1.5.0 R3: the long-text extra time (and the game-line merge hold) can be switched off.
+    var longChips = textEl('span', 's-chips', '');
+    longChips.appendChild(toggle('bLongNoteTime', '+Time for long notes', 'Long boxes stay a little longer by themselves, so you can read them'));
+    times.appendChild(row('Long notes', longChips, sv('bLongNoteTime', 1) !== 0 ?
+      'On: a box with more than 8 words stays 0.3 s longer per extra word (at most 30 s), and a game line stays 3 s more when nothing waits, so a repeat can still merge into it.' :
+      'Off: every box stays exactly its timer above. Repeats of a game line then merge only while its box is still up.'));
+
+    var when = group('When boxes show');
+    // 1.5.0 R2: "Over menu style" #1 #2 #3 replaces the 1.5.0 on/off (bBoxesOverMenus 0 = #1, 1 = #2).
+    var style3 = Math.max(1, Math.min(3, sv('iOverMenuStyle', 1)));
+    var overChips = textEl('span', 's-chips s-nums', '');
+    [1, 2, 3].forEach(function (n) {
+      overChips.appendChild(button('#' + n, 's-num' + (n === style3 ? ' on' : ''), function () { setSetting('iOverMenuStyle', n); }, OVER_TITLES[n]));
+    });
+    when.appendChild(row('Over menu style', overChips, OVER_TIPS[style3]));
+    var mergeChips = textEl('span', 's-chips', '');
+    mergeChips.appendChild(toggle('bMergeSame', 'Merge identical boxes', 'A box with exactly the same text as one on screen gets a count instead of a new box'));
+    when.appendChild(row('Repeats', mergeChips, sv('bMergeSame', 1) !== 0 ?
+      'On: the same text again shows as one box with a count, like "(x3)", and its time starts over. Different text (another item, another quest) stays a separate box. Bounty boxes count up instead: a new bounty in a hold whose bounty box is still up updates that box.' :
+      'Off: every notification gets its own box.'));
 
     var game = group('Game notifications');
     var gameChips = textEl('span', 's-chips', '');
@@ -1364,21 +1589,10 @@
     var gameRow = row('Notifications', gameChips, gameHint);
     if (captureOn && !captureHooked) gameRow.lastChild.className = 's-hint s-note';
     game.appendChild(gameRow);
-    game.appendChild(row('Each game line stays', stepper('iLineSeconds', 6), 'Position, size and the most boxes at once are shared with the quest boxes above.' +
-      (b612Present ? " Lines that B612 handles (the Feeding Perk) stay the game's own text." : '')));
+  }
 
-    var listGroup = group('Quest list');
-    var listChips = textEl('span', 's-chips', '');
-    listChips.appendChild(toggle('bGroupHeadings', 'Group by quest type', 'Headings for Main, Civil War, Daedric, Side, Misc...; click one to fold it'));
-    listGroup.appendChild(row('Headings', listChips, sv('bGroupHeadings', 1) !== 0 ?
-      'Rows leave out their type badge: the heading says it. Pinned quests always come first.' :
-      'One flat list; pinned quests still come first.'));
-
-    var keyGroup = group('Journal key');
-    var keyChips = textEl('span', 's-chips', '');
-    keyChips.appendChild(toggle('bOpenOnMap', 'Open on the world map too', 'On the world map the Journal key opens this list instead of the game\'s journal; Show on map then moves the open map'));
-    keyGroup.appendChild(row('World map', keyChips, sv('bOpenOnMap', 1) !== 0 ? 'Takes effect at the next key press.' : 'On the map the key opens the game\'s own journal.'));
-
+  function fillMessages() {
+    var captureOn = sv('bCaptureEnabled', 1) !== 0;
     var which = group('Which messages');
     var chipsRow = textEl('span', 's-chips', '');
     chipsRow.appendChild(toggle('bNotifyArrive', 'Arriving in a town', 'Quests with work in the town, city or dungeon you walk into'));
@@ -1398,6 +1612,35 @@
     crime.appendChild(row('Show', crimeChips, sv('bNotifyBountyChange', 1) !== 0 ?
       (captureOn ? "The game's own bounty line is replaced by the box." : 'An arrival box shows at most once per town every ' + sv('iNearbyCooldown', 90) + ' s, like the town messages.') :
       'Bounty changes off: your bounty is not checked at all.'));
+  }
+
+  function keyHint(cls, keys, text) {
+    var s = textEl('span', cls, '');
+    keys.forEach(function (k) { s.appendChild(textEl('kbd', '', k)); });
+    s.appendChild(document.createTextNode(' ' + text));
+    return s;
+  }
+
+  function renderSettings() {
+    var keepScroll = settingsPage ? settingsPage.scrollTop : 0;
+    while (settingsEl.firstChild) settingsEl.removeChild(settingsEl.firstChild);
+    themeListOpen = false;
+
+    var bar = textEl('div', 's-tabbar', '');
+    bar.setAttribute('role', 'tablist');
+    SETTINGS_TABS.forEach(function (t, i) {
+      var b = button(t.name, 's-tab' + (i === settingsTab ? ' on' : ''), function () { setSettingsTab(i); }, t.title);
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', i === settingsTab ? 'true' : 'false');
+      bar.appendChild(b);
+    });
+    settingsEl.appendChild(bar);
+
+    settingsPage = textEl('div', 's-page', '');
+    settingsPage.setAttribute('role', 'tabpanel');
+    settingsEl.appendChild(settingsPage);
+    SETTINGS_TABS[settingsTab].fill();
+    if (settingsPage.querySelector('.s-theme')) paintPicker();
 
     var actions = textEl('div', 's-actions', '');
     actions.appendChild(button('Show test notifications', 'action', function () { send('toasttest'); },
@@ -1405,13 +1648,46 @@
     actions.appendChild(button('Reset to the INI', 'action', function () { send('settings:reset'); },
       'Forget the choices made here and use QuestSearchOverlay.ini again (game notifications go back to off unless the INI says on)'));
     actions.appendChild(button('Back to quests', 'action', function () { showSettings(false); search.focus(); }));
-    actions.appendChild(textEl('span', '', ''));
     var saved = textEl('span', '', '');
     saved.id = 's-saved';
     actions.appendChild(saved);
     settingsEl.appendChild(actions);
-    settingsEl.appendChild(textEl('p', 's-hint', 'Quest Search and Notification Overlay. Saved in My Games\\Skyrim Special Edition\\SKSE\\QuestSearchOverlay_Settings.ini, for every profile and character. Esc: back to the quests.'));
+    settingsPage.appendChild(textEl('p', 's-where', 'Saved in My Games\\Skyrim Special Edition\\SKSE\\QuestSearchOverlay_Settings.ini, for every profile and character.'));
+
+    // Key reminders along the bottom, like the quest list's (keyboard or pad, whichever is in use).
+    var keys = textEl('footer', 's-keys', '');
+    keys.appendChild(keyHint('k-key', ['↑', '↓', '←', '→'], 'move'));
+    keys.appendChild(keyHint('k-key', ['←', '→'], 'on the tabs: switch tab'));
+    keys.appendChild(keyHint('k-key', ['Enter'], 'or click: change'));
+    keys.appendChild(keyHint('k-key', ['Esc'], 'back to the quests'));
+    keys.appendChild(keyHint('k-key', [jkeyLabel.textContent || 'J'], 'close'));
+    keys.appendChild(keyHint('k-pad', ['D-pad', 'LS'], 'move'));
+    keys.appendChild(keyHint('k-pad', ['LB', 'RB'], 'tabs'));
+    keys.appendChild(keyHint('k-pad', ['A'], 'change'));
+    keys.appendChild(keyHint('k-pad', ['B'], 'or'));
+    keys.lastChild.appendChild(textEl('kbd', '', 'Back'));
+    keys.lastChild.appendChild(document.createTextNode(' back to the quests'));
+    settingsEl.appendChild(keys);
+
+    // 1.5.0 R2: a tab whose page scrolls says so (the Boxes tab's last rows were missed below the fold): a bar along
+    // the page's bottom edge, "More below", until the page is scrolled to its end.
+    var more = textEl('div', 's-more', '\u25BE More below: scroll down \u25BE');
+    more.hidden = true;
+    settingsEl.insertBefore(more, actions);
+    settingsPage.addEventListener('scroll', paintMoreBelow);
+
+    settingsPage.scrollTop = keepScroll;
+    paintMoreBelow();
     if (padMode || keyNav) paintPadFocus();  // 1.1.0: keep the pad focus ring after a re-render
+  }
+
+  window.addEventListener('resize', function () { if (settingsOpen) paintMoreBelow(); });
+  function paintMoreBelow() {
+    var more = settingsEl.querySelector('.s-more');
+    if (!more || !settingsPage) return;
+    var below = settingsPage.scrollHeight - settingsPage.clientHeight - settingsPage.scrollTop > 4;
+    more.hidden = !below;
+    settingsPage.classList.toggle('scrolls', settingsPage.scrollHeight > settingsPage.clientHeight + 4);
   }
 
   function showSettings(on) {
@@ -1419,7 +1695,7 @@
       if (themeListOpen) closeThemeList(false);
       flushThemeSave();
     }
-    if (on && !settingsOpen) { padRow = 0; padCol = 0; }  // the ring starts on Look
+    if (on && !settingsOpen) { padRow = 0; padCol = settingsTab; }  // 1.5.0: the ring starts on the selected tab
     settingsOpen = !!on;
     settingsEl.hidden = !settingsOpen;
     panel.classList.toggle('settings-open', settingsOpen);
@@ -1432,6 +1708,7 @@
     try { settingsValues = JSON.parse(json || '{}'); } catch (e) { return; }
     themeSaved = sv('iTheme', 0);
     applySavedTheme();  // 1.2.0: Reset to the INI changes the colours at once
+    applyDisplay();  // 1.5.0
     if (settingsOpen) renderSettings();
     var saved = document.getElementById('s-saved');
     if (saved) saved.textContent = 'Back to the INI values.';
@@ -1452,6 +1729,19 @@
   var THEMES = window.qsoThemes || null;
 
   function themeCur() { return THEMES ? THEMES.current() : 0; }
+  // 1.5.0 accessibility (player request, EliasMrDarkness: big text for a TV from a distance). iTextScale sizes the whole
+  // overlay at once: every size in overlay.css is in rem, so the root size is the one knob (as in NPC Builder's Options ->
+  // Text size). 100% = the old clamp(15px, 0.94vw, 30px). bFullscreen: the panel fills the screen. The notification
+  // boxes keep their own size (boxes.js sizes them from the screen and iBoxScale, not from the root).
+  function applyDisplay() {
+    var scale = Math.max(100, Math.min(200, sv('iTextScale', 100)));
+    var base = typeof window.qsoBasePx === 'function' ? window.qsoBasePx() : 18;
+    document.documentElement.style.fontSize = (base * scale / 100).toFixed(2) + 'px';
+    panel.classList.toggle('full', sv('bFullscreen', 0) !== 0);
+    panel.classList.toggle('big-text', scale >= 150);
+  }
+  window.addEventListener('resize', applyDisplay);
+
   function applySavedTheme() {
     themeSaved = sv('iTheme', 0);
     if (typeof window.qsoTheme === 'function') window.qsoTheme(themeSaved);
@@ -1711,6 +2001,9 @@
     Array.prototype.forEach.call(settingsEl.querySelectorAll('button, .s-theme'), function (b) {
       if (!b.classList.contains('s-theme') && b.closest && b.closest('.s-theme')) return;  // 1.2.0: the picker is one stop
       var owner = b.closest ? (b.closest('.s-row') || b.parentNode) : b.parentNode;
+      // 1.5.0: the box-position picture is 3 rows of 2 on screen (top, middle, bottom), so it is 3 ring rows.
+      var spot = b.closest && b.closest('.s-screen') ? /\bp([0-5])\b/.exec(b.className) : null;
+      if (spot) owner = 'screen-row-' + Math.floor(Number(spot[1]) / 2);
       var at = rowOf.indexOf(owner);
       if (at < 0) { rowOf.push(owner); rows.push([b]); } else rows[at].push(b);
     });
@@ -1724,6 +2017,7 @@
     if (zone === 'tabs') els = document.querySelectorAll('#tabs button');
     else if (zone === 'top') els = [sortButton, untrackButton];
     else if (zone === 'search') els = [search];
+    else if (zone === 'gear') els = [gearButton];  // 1.5.0 R2 (B9): above the search box
     else if (zone === 'detail') els = detail.querySelectorAll('button');
     return Array.prototype.filter.call(els, shown);
   }
@@ -1748,7 +2042,7 @@
       padCol = Math.max(0, Math.min(rows[padRow].length - 1, padCol));
       var el = rows[padRow][padCol];
       el.classList.add('pad-focus');
-      keepInView(el, settingsEl);
+      keepInView(el, settingsPage && settingsPage.contains(el) ? settingsPage : null);
       return;
     }
     if (padZone === 'list') return;  // the gold frame and the gold row are the list's focus
@@ -1816,8 +2110,13 @@
     padAt = Math.max(0, Math.min(items.length - 1, padAt));
     if (action === 'cancel') { enterList(); return true; }
     var move = action === 'up' || action === 'down' || action === 'left' || action === 'right';
-    if (padZone === 'search') {                                      // full width, above Sort and Untrack all
+    if (padZone === 'gear') {                                        // 1.5.0 R2 (B9): Settings, top right
+      if (action === 'down') { padZone = 'search'; padAt = 0; }
+      else if (action === 'accept') { padAction('settings'); return true; }
+      else if (!move) return false;
+    } else if (padZone === 'search') {                               // full width, above Sort and Untrack all
       if (action === 'down') { padZone = 'top'; padAt = lastTop; }   // back to the button it came from
+      else if (action === 'up') { padZone = 'gear'; padAt = 0; }     // 1.5.0 R2 (B9): up to the Settings button
       else if (action === 'accept') { keyNav = false; enterList(); search.focus(); return true; }  // type; nothing opens
       else if (!move) return false;
     } else if (padZone === 'top') {                                  // Sort (over the tabs) | Untrack all (over the list)
@@ -1867,21 +2166,30 @@
   function padSettings(action) {
     if (themeListOpen) { themeListAction(action); return; }  // 1.2.0: the open preset list takes every move
     if (action === 'cancel' || action === 'settings') { showSettings(false); paintPadFocus(); return; }
+    // 1.5.0: LB / RB switch the Settings tab from anywhere; the ring goes to the tab row.
+    if (action === 'tabPrev' || action === 'tabNext') { setSettingsTab(settingsTab + (action === 'tabPrev' ? -1 : 1)); return; }
     var rows = padRows();
     if (!rows.length) return;
     paintPadFocus();
     var ringedEl = settingsEl.querySelector('.pad-focus');
     var onPicker = !!ringedEl && ringedEl.classList.contains('s-theme');
+    var onTabs = !!ringedEl && ringedEl.classList.contains('s-tab');
+    if (onTabs && (action === 'left' || action === 'right')) {  // 1.5.0: the tab row: Left / Right show the next tab
+      var to = settingsTab + (action === 'left' ? -1 : 1);
+      if (to >= 0 && to < SETTINGS_TABS.length) setSettingsTab(to);  // stops at the ends, as it looks
+      return;
+    }
     if (action === 'up') { padRow -= 1; }
-    else if (action === 'down') { padRow += 1; }
+    else if (action === 'down') { padRow += 1; if (onTabs) padCol = 0; }
     else if (action === 'left') { if (onPicker) setTheme(themeStep(-1), 'later'); else padCol -= 1; }
     else if (action === 'right') { if (onPicker) setTheme(themeStep(1), 'later'); else padCol += 1; }
-    else if (action === 'pageUp' || action === 'tabPrev' || action === 'home') { padRow = 0; padCol = 0; }
-    else if (action === 'pageDown' || action === 'tabNext' || action === 'end') { padRow = rows.length - 1; padCol = 0; }
+    else if (action === 'pageUp' || action === 'home') { padRow = 0; padCol = settingsTab; }
+    else if (action === 'pageDown' || action === 'end') { padRow = rows.length - 1; padCol = 0; }
     else if (action === 'accept') {
       if (onPicker) openThemeList();
       else if (ringedEl) ringedEl.click();  // the page re-renders; the focus stays on the same row and column
-    } else if (action.indexOf('scroll:') === 0) { settingsEl.scrollTop += Number(action.slice(7)) || 0; }
+    } else if (action.indexOf('scroll:') === 0) { if (settingsPage) settingsPage.scrollTop += Number(action.slice(7)) || 0; }
+    if (padRow <= 0 && action === 'up') { padRow = 0; padCol = settingsTab; }  // up into the tab row: the selected tab
     paintPadFocus();
   }
 
@@ -1942,7 +2250,7 @@
       case 'pin': if (!hist) togglePin(quest); break;
       case 'hide': if (!hist) toggleHide(quest); break;
       case 'map': if (!hist) showOnMap(quest); break;
-      case 'settings': padRow = 0; padCol = 0; showSettings(true); settingsEl.scrollTop = 0; paintPadFocus(); break;
+      case 'settings': padRow = 0; padCol = settingsTab; showSettings(true); if (settingsPage) settingsPage.scrollTop = 0; paintPadFocus(); break;
       case 'cancel': send('close'); break;
       default: break;
     }

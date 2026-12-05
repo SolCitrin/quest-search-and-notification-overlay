@@ -68,16 +68,58 @@ namespace QSO::Boxes
             return menu && menu->menuFlags.any(F::kPausesGame, F::kUsesCursor, F::kModal);
         }
 
-        bool Holding() { return panelOpen || !blockers.empty() || settling || inputHeld; }
+        // 1.5.0 bBoxesOverMenus (player request, Ma7ice): the gameplay menus a player sits in while notifications keep
+        // coming (talking, crafting, looting, trading). With the option on they no longer hold the boxes; the box view
+        // is drawn over them like over the HUD and is never focused, so it takes no input. Everything else still holds:
+        // loading screens and fades, the console, message boxes, the main menu, character creation, level-up,
+        // tutorials, books, the journal, the tween menu, sleep/wait, the J overlay and other mods' menus.
+        // 1.5.0 R2 iOverMenuStyle: 1 = every menu holds (the 1.5.0 option off); 2 = the list above passes (the 1.5.0 option
+        // on); 3 = everything passes except the loading screen and the main menu (no game behind it: boxes there would be
+        // leftovers of the game just left). The J overlay itself still holds in every style (its page pauses the boxes).
+        bool PassesOver(std::string_view a_name)
+        {
+            static const std::set<std::string_view> over = { RE::DialogueMenu::MENU_NAME, RE::CraftingMenu::MENU_NAME,
+                RE::InventoryMenu::MENU_NAME, RE::BarterMenu::MENU_NAME, RE::ContainerMenu::MENU_NAME, RE::GiftMenu::MENU_NAME,
+                RE::TrainingMenu::MENU_NAME, RE::LockpickingMenu::MENU_NAME, RE::FavoritesMenu::MENU_NAME,
+                RE::MagicMenu::MENU_NAME, RE::MapMenu::MENU_NAME };
+            switch (Settings::Get().overMenuStyle) {
+            case 2: return over.contains(a_name);
+            case 3: return a_name != RE::LoadingMenu::MENU_NAME && a_name != RE::MainMenu::MENU_NAME;
+            default: return false;
+            }
+        }
+
+        bool OverEverything() { return Settings::Get().overMenuStyle >= 3; }
+
+        bool Holding()
+        {
+            return panelOpen || settling || (inputHeld && !OverEverything()) ||
+                   std::ranges::any_of(blockers, [](const std::string& b) { return !PassesOver(b); });
+        }
+
+        // 1.5.0 R2 bGroupTimers: on = iBoxSeconds for every kind; off = quest boxes iBoxSeconds, bounty boxes
+        // iBountySeconds, game lines iLineSeconds.
+        int QuestSeconds(const std::string& a_fields)
+        {
+            const auto& o = Settings::Get();
+            return !o.groupTimers && a_fields.starts_with(R"("kind":"bounty)") ? o.bountySeconds : o.boxSeconds;
+        }
+        int LineSeconds()
+        {
+            const auto& o = Settings::Get();
+            return o.groupTimers ? o.boxSeconds : o.lineSeconds;
+        }
 
         std::string HoldList()
         {
             std::string out = panelOpen ? "the J overlay" : "";
             if (inputHeld) {
-                out += out.empty() ? "another mod's window (it holds the input)" : ", another mod's window (it holds the input)";
+                const char* w = OverEverything() ? "another mod's window (shown over it)" : "another mod's window (it holds the input)";
+                out += out.empty() ? w : std::string(", ") + w;
             }
             for (const auto& b : blockers) {
-                out += out.empty() ? b : ", " + b;
+                const auto name = PassesOver(b) ? b + " (shown over it)" : b;
+                out += out.empty() ? name : ", " + name;
             }
             if (settling) {
                 out += out.empty() ? "2 s after loading/fade" : ", 2 s after loading/fade";
@@ -147,8 +189,9 @@ namespace QSO::Boxes
         void SendQuest(const std::string& a_fields)
         {
             const auto& o = Settings::Get();
-            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},{}}})", ++boxSeq,
-                                       o.boxPosition, o.boxSeconds, o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme, a_fields));
+            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},{}}})", ++boxSeq,
+                                       o.boxPosition, QuestSeconds(a_fields), o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
+                                       o.mergeSame ? 1 : 0, o.longNoteTime ? 1 : 0, a_fields));
             pagePending = true;
         }
 
@@ -157,9 +200,9 @@ namespace QSO::Boxes
         void SendLine(const std::string& a_text, bool a_fold)
         {
             const auto& o = Settings::Get();
-            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"box":"game","fold":{},"text":{}}})",
-                                       ++boxSeq, o.boxPosition, o.lineSeconds, o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
-                                       a_fold ? "true" : "false", JsonString(a_text)));
+            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},"box":"game","fold":{},"text":{}}})",
+                                       ++boxSeq, o.boxPosition, LineSeconds(), o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
+                                       o.mergeSame && !a_fold ? 1 : 0, o.longNoteTime ? 1 : 0, a_fold ? "true" : "false", JsonString(a_text)));
             pagePending = true;
         }
 
@@ -262,7 +305,9 @@ namespace QSO::Boxes
                         if (!blockers.erase(name)) {
                             return;
                         }
-                        if (IsLoadOrFade(name) && std::ranges::none_of(blockers, [](const std::string& b) { return IsLoadOrFade(b); })) {
+                        // 1.5.0 R2: Over menu style #3 settles only after a loading screen (boxes show over fades too).
+                        const bool settles = IsLoadOrFade(name) && (!OverEverything() || name == RE::LoadingMenu::MENU_NAME);
+                        if (settles && std::ranges::none_of(blockers, [](const std::string& b) { return IsLoadOrFade(b); })) {
                             settling = true;
                             const auto gen = ++settleGen;
                             std::thread([gen] {

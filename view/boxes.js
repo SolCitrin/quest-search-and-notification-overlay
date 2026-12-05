@@ -13,6 +13,22 @@
 // 1.3.0: quest boxes may also be "kind":"bounty" / "bounty-clear" (the bounty boxes: head, amount as "quest", "line").
 // 1.2.0: every box also has "theme": the colour preset id (iTheme), applied before the box is drawn (window.qsoTheme).
 // 0.17.0: every box also has "min": the player's "Min time on screen" in seconds (1-30, iMinBoxSeconds).
+// 1.5.0: every box also has "merge" (bMergeSame): 1 = a box with exactly the same text as one on screen or waiting is
+//   not shown again; that box counts it, "(x3)", and its time on screen starts over. Exact text only: another gold
+//   amount or another item is another box. The "+N more" box never merges.
+// 1.5.0 R2: a bounty-change box also has "mkey" ("bounty:<hold>"), "add" (the gold this change added, negative when
+//   it went down) and "rest" (the line without the amount). With "merge" on, a new change in a hold whose bounty box is
+//   on screen (or waiting) updates that box: the new total, the gold added by all of them ("+40") and a count "(x2)";
+//   its time on screen starts over. The plugin already makes one change of crimes 2 s apart or closer.
+// 1.5.0 R2: a game line that could still merge (merge on, nothing waiting) stays MERGE_HOLD_MS longer once its own time
+//   is up: the game drops a repeat of the same line for about 5-6 s before the plugin sees it, so the repeat came after
+//   the box had gone and lines almost never merged (TESTING-1.5.0 F2).
+// 1.5.0 R3: every box also has "long" (bLongNoteTime): 1 = long boxes get EXTRA_MS_PER_WORD per word past LONG_WORDS
+//   (on their time and their minimum) and a game line the MERGE_HOLD_MS merge hold; 0 = every box stays exactly its
+//   timer. A box without "long" (older plugin) counts as 1. The "(xN)" count sits on the heading line, right after the
+//   heading text; a game line (no heading) has it at the right end of its first line.
+// 1.5.0: the box size no longer follows the page's root size (the J overlay's iTextScale changes that): the layer's
+//   font size is the screen-based base size (window.qsoBasePx) times iBoxScale.
 // 0.17.0: ids are consecutive (the plugin numbers every box it sends). Boxes are shown in id order even if the calls
 //   arrive out of order (TESTING-0.16.1 A3: a 51-call burst showed "1, 6, 8, 10, +30 more ..." first, the plugin's log
 //   had them in order); a missing id is waited for GAP_MS, then skipped with a log line.
@@ -36,6 +52,7 @@
   var GAP_MS = 250;      // 0.17.0: how long to wait for a box id that has not arrived yet
   var PACE_MS = 1000;    // while others wait, at most one box leaves per this many ms
   var WAIT_CAP = 50;     // more waiting than this: the oldest waiting ones fold into one "+N more" box
+  var MERGE_HOLD_MS = 3000;  // 1.5.0 R2: a game line's extra time for a repeat to merge (only while nothing waits)
 
   var layer = document.getElementById('toasts');
   var boxes = [];        // on screen, oldest first: {el, total, remaining, started, timer, hurried}
@@ -56,6 +73,49 @@
   var gapTimer = 0;
 
   function paused() { return pluginPaused || panelOpen; }
+
+  // 1.5.0: the overlay's 100% size, from the screen: about 18 px at 1080p, 24 px at 1440p, at most 30 px (the CSS used
+  // clamp(15px, 0.94vw, 30px) on the root; the root now carries the J overlay's text size, so the boxes compute it).
+  function basePx() { return Math.max(15, Math.min(30, (window.innerWidth || 1920) * 0.0094)); }
+  window.qsoBasePx = basePx;
+
+  // 1.5.0 bMergeSame: what makes two boxes "the same": every text they show.
+  function sameKey(d) {
+    if (d.box === 'game') return d.fold ? '' : 'g\u0001' + String(d.text == null ? '' : d.text);
+    return 'q\u0001' + [d.kind, d.head, d.quest, d.line, d.where, d.more, d.key].map(function (v) { return v == null ? '' : String(v); }).join('\u0001');
+  }
+
+  function countLabel(n) { return '(x' + n + ')'; }
+
+  // 1.5.0 R2: bounty count-up. "1,040" like the plugin's gold numbers; the minus is U+2212 as in the plugin's line.
+  function goldText(n) { return String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function countUp(into, d) {
+    into.add = (Number(into.add) || 0) + (Number(d.add) || 0);
+    into.head = d.head;
+    into.quest = d.quest;
+    into.rest = d.rest;
+    var sign = (into.add < 0 ? '−' : '+') + goldText(into.add);
+    into.line = [sign, d.rest].filter(function (s) { return s; }).join(' · ');
+  }
+
+  function paintCount(el, n) {
+    var c = el.querySelector('.b-count');
+    if (!c) {
+      var kind = el.querySelector('.b-kind');
+      var text = el.querySelector('.b-text');
+      if (kind) {  // 1.5.0 R3: on the heading line, after the heading ("BOUNTY · THE RIFT (x3)"), not beside the amount
+        c = textEl('span', 'b-count', '');
+        kind.appendChild(c);
+      } else if (text) {  // a game line: the right end of its first line
+        c = textEl('span', 'b-count b-count-end', '');
+        text.insertBefore(c, text.firstChild);
+      } else {
+        c = textEl('span', 'b-count', '');
+        el.appendChild(c);
+      }
+    }
+    c.textContent = countLabel(n);  // no pulse: nothing animates once a box has arrived (CPU rendering, see boxes.css)
+  }
 
   function send(command) {
     if (typeof window.qsoCommand === 'function') window.qsoCommand(command);
@@ -167,7 +227,19 @@
     if (b.timer || paused()) return;
     if (backlog() && b !== boxes[0]) return;
     b.started = Date.now();
-    b.timer = setTimeout(function () { dismiss(b); }, Math.max(0, b.remaining));
+    b.timer = setTimeout(function () { timeUp(b); }, Math.max(0, b.remaining));
+  }
+
+  // 1.5.0 R2: its time is up. A game line that could still merge gets MERGE_HOLD_MS more, once, when nothing waits.
+  function timeUp(b) {
+    b.timer = 0;
+    if (b.game && b.key && b.longOn && !b.held && !b.hurried && !backlog()) {
+      b.held = true;
+      b.remaining = MERGE_HOLD_MS;
+      startClock(b);
+      return;
+    }
+    dismiss(b);
   }
 
   function stopClock(b) {
@@ -222,14 +294,17 @@
 
   function addBox(d) {
     layer.className = layerClass();
-    layer.style.fontSize = (Math.max(50, Math.min(200, Number(lastLayout.scale) || 100)) / 100) + 'rem';
+    layer.style.fontSize = (basePx() * Math.max(50, Math.min(200, Number(lastLayout.scale) || 100)) / 100).toFixed(2) + 'px';
     var game = d.box === 'game';
     var el = game ? lineBoxEl(d) : questBoxEl(d);
-    var extra = Math.max(0, wordsOf(el) - LONG_WORDS) * EXTRA_MS_PER_WORD;
+    var longOn = d.long === undefined || Number(d.long) !== 0;  // 1.5.0 R3 bLongNoteTime
+    var extra = longOn ? Math.max(0, wordsOf(el) - LONG_WORDS) * EXTRA_MS_PER_WORD : 0;
     var total = Math.min(60000, Math.max(1, Math.min(60, Number(d.secs) || (game ? 6 : 8))) * 1000 + extra);
     var minMs = Math.min(MIN_CAP_MS, (Number(d.min) > 0 ? Math.min(30, Number(d.min)) * 1000 : MIN_MS) + extra);
     var b = { el: el, total: total, remaining: total, started: 0, timer: 0, hurried: false, addedAt: Date.now(),
-      pausedAtAdd: pausedTotal, minMs: minMs };
+      pausedAtAdd: pausedTotal, minMs: minMs, key: d.merge ? sameKey(d) : '', count: d.count || 1,
+      data: d, game: game, mkey: d.merge && d.mkey ? String(d.mkey) : '', held: false, longOn: longOn };
+    if (b.count > 1) paintCount(el, b.count);
     layer.appendChild(el);  // 0.17.0: oldest first in the DOM; the CSS anchors the bottom spots at the bottom
     void el.offsetHeight;  // lay it out folded first, so the unfold animates
     el.classList.remove('pre');
@@ -269,9 +344,59 @@
     checkIdle();
   }
 
+  // 1.5.0: an identical box on screen counts one more and starts its time over; one still waiting just counts.
+  function restartClock(b) {
+    b.count += 1;
+    paintCount(b.el, b.count);
+    stopClock(b);
+    b.remaining = b.total;
+    b.hurried = false;
+    b.held = false;
+    b.addedAt = Date.now();
+    b.pausedAtAdd = pausedTotal;
+    if (pauseStart) b.pausedAtAdd += Date.now() - pauseStart;
+    startClock(b);
+  }
+
+  function mergeInto(d) {
+    if (d.mkey) {  // 1.5.0 R2: a bounty change in a hold whose box is up: count up that box
+      var mk = String(d.mkey);
+      for (var m = boxes.length - 1; m >= 0; m--) {
+        var mb = boxes[m];
+        if (mb.mkey !== mk) continue;
+        countUp(mb.data, d);
+        var fresh = questBoxEl(mb.data);
+        while (mb.el.firstChild) mb.el.removeChild(mb.el.firstChild);
+        while (fresh.firstChild) mb.el.appendChild(fresh.firstChild);
+        restartClock(mb);
+        return true;
+      }
+      for (var w = waiting.length - 1; w >= 0; w--) {
+        if (!waiting[w].merge || String(waiting[w].mkey || '') !== mk) continue;
+        countUp(waiting[w], d);
+        waiting[w].count = (waiting[w].count || 1) + 1;
+        return true;
+      }
+      return false;
+    }
+    var key = sameKey(d);
+    if (!key) return false;
+    for (var i = boxes.length - 1; i >= 0; i--) {
+      var b = boxes[i];
+      if (b.key !== key) continue;
+      restartClock(b);
+      return true;
+    }
+    for (var j = waiting.length - 1; j >= 0; j--) {
+      if (waiting[j].merge && sameKey(waiting[j]) === key) { waiting[j].count = (waiting[j].count || 1) + 1; return true; }
+    }
+    return false;
+  }
+
   function enqueue(d) {
     lastLayout = { pos: d.pos, scale: d.scale };  // one stack: the newest box's position and size apply to all
     max = Math.max(1, Math.min(10, Number(d.max) || 5));
+    if (d.merge && mergeInto(d)) return;
     waiting.push(d);
     while (waiting.length > WAIT_CAP) { waiting.shift(); folded += 1; }
   }

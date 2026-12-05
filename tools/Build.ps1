@@ -1,7 +1,7 @@
 # Builds QuestSearchOverlay.dll and stages an MO2-ready mod folder under dist\.
-# Dependencies go in deps\ (see README.md, "Building"). -Parts notify compiles core + capture only
+# Dependencies go in deps\ (see SOURCE-README.txt). -Parts notify compiles core + capture only
 # (HUDNotificationReplacer.dll) into build-notify-ng16\; it is not packaged.
-param([string]$PackageName = 'Quest Search and Notification Overlay 1.3.2', [ValidateSet('all', 'notify')][string]$Parts = 'all')
+param([string]$PackageName = 'Quest Search and Notification Overlay 1.5.0', [ValidateSet('all', 'notify')][string]$Parts = 'all')
 # 'Continue', not 'Stop': in Windows PowerShell 5.1 a native tool's stderr line (CMake's status messages)
 # becomes an error record, which 'Stop' turns into a failure. Failures are checked via $LASTEXITCODE / throw.
 $ErrorActionPreference = 'Continue'
@@ -12,7 +12,7 @@ $directxtk = "$deps\directxtk-install\share\directxtk"      # DirectXTK, built a
 $headers = "$deps\headers"                                  # contains rapidcsv-8.84\src
 $spdlog = "$deps\spdlog-install\lib\cmake\spdlog"           # spdlog 1.14.1, built and installed here
 $prisma = "$deps\prisma"                                    # PrismaUI_API.h from the Prisma UI SDK
-foreach ($p in @("$common\CMakeLists.txt", "$directxtk\directxtk-config.cmake", "$headers\rapidcsv-8.84", $spdlog, "$prisma\PrismaUI_API.h")) { if (!(Test-Path $p)) { throw "Missing dependency: $p (see README.md)" } }
+foreach ($p in @("$common\CMakeLists.txt", "$directxtk\directxtk-config.cmake", "$headers\rapidcsv-8.84", $spdlog, "$prisma\PrismaUI_API.h")) { if (!(Test-Path $p)) { throw "Missing dependency: $p (see SOURCE-README.txt)" } }
 
 $vs = & 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe' -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (!$vs) { throw 'MSVC not found' }

@@ -20,10 +20,13 @@ namespace QSO::Settings
         }
 
         // The keys the in-game Settings page may change (0.11.0), in the order they are written.
-        constexpr const char* kPageKeys[] = { "bGroupHeadings", "bOpenOnMap", "bNotifyArrive", "bNotifyLeave", "bNotifyNearby", "bNotifyUpdates",
+        constexpr const char* kPageKeys[] = { "bGroupHeadings", "bShowReady", "iTextScale", "bFullscreen", "bOpenOnMap", "bNotifyArrive", "bNotifyLeave", "bNotifyNearby", "bNotifyUpdates",
             "bNearbyIncludeMisc", "iNearbyRadius", "iNearbyCooldown", "iBoxStyle", "iBoxPosition", "iBoxSeconds", "iBoxScale",
             "iMaxBoxes", "iMinBoxSeconds", "bCaptureEnabled", "iLineSeconds", "iTheme",
-            "bNotifyBountyArrive", "bNotifyBountyChange" };
+            "bNotifyBountyArrive", "bNotifyBountyChange", "iOverMenuStyle", "bMergeSame", "bGroupTimers", "iBountySeconds", "bLongNoteTime" };
+        // 1.5.0 R2: still read from a player's file written by the 1.5.0 test build (bBoxesOverMenus 0 -> style 1, 1 -> 2);
+        // never written again.
+        constexpr const char* kLegacyPageKeys[] = { "bBoxesOverMenus" };
 
         // 1.2.0: the colour preset ids (boxes.js PRESETS; ids are fixed for good). Anything else falls back to 0, Thalmor.
         constexpr long kThemeIds = 29;
@@ -65,6 +68,24 @@ namespace QSO::Settings
                 a_v.interceptJournalKey = a_value != 0;
             } else if (a_key == "bgroupheadings") {
                 a_v.groupHeadings = a_value != 0;
+            } else if (a_key == "bshowready") {
+                a_v.showReady = a_value != 0;
+            } else if (a_key == "itextscale") {
+                a_v.textScale = Clamp(a_value, 100, 200);
+            } else if (a_key == "bfullscreen") {
+                a_v.fullscreen = a_value != 0;
+            } else if (a_key == "bboxesovermenus") {
+                a_v.overMenuStyle = a_value != 0 ? 2 : 1;  // 1.5.0 test build's on/off
+            } else if (a_key == "iovermenustyle") {
+                a_v.overMenuStyle = Clamp(a_value, 1, 3);
+            } else if (a_key == "bgrouptimers") {
+                a_v.groupTimers = a_value != 0;
+            } else if (a_key == "blongnotetime") {
+                a_v.longNoteTime = a_value != 0;
+            } else if (a_key == "ibountyseconds") {
+                a_v.bountySeconds = Clamp(a_value, 1, 60);
+            } else if (a_key == "bmergesame") {
+                a_v.mergeSame = a_value != 0;
             } else if (a_key == "bopenonmap") {
                 a_v.openOnMap = a_value != 0;
             } else if (a_key == "ihotkey") {
@@ -161,7 +182,8 @@ namespace QSO::Settings
                 if (section == "capture" && key == "benabled") {
                     key = "bcaptureenabled";  // 0.16.0: [Capture] bEnabled is the page's bCaptureEnabled
                 }
-                if (a_pageKeysOnly && std::ranges::none_of(kPageKeys, [&](const char* k) { return Lower(k) == key; })) {
+                if (a_pageKeysOnly && std::ranges::none_of(kPageKeys, [&](const char* k) { return Lower(k) == key; }) &&
+                    std::ranges::none_of(kLegacyPageKeys, [&](const char* k) { return Lower(k) == key; })) {
                     logger::warn("Settings: '{}' in {} is not a Settings-page key; ignored.", key, a_path.filename().string());
                     continue;
                 }
@@ -181,6 +203,14 @@ namespace QSO::Settings
         long ValueOf(const Values& a_v, std::string_view a_key)
         {
             if (a_key == "bGroupHeadings") return a_v.groupHeadings;
+            if (a_key == "bShowReady") return a_v.showReady;
+            if (a_key == "iTextScale") return a_v.textScale;
+            if (a_key == "bFullscreen") return a_v.fullscreen;
+            if (a_key == "iOverMenuStyle") return a_v.overMenuStyle;
+            if (a_key == "bGroupTimers") return a_v.groupTimers;
+            if (a_key == "iBountySeconds") return a_v.bountySeconds;
+            if (a_key == "bLongNoteTime") return a_v.longNoteTime;
+            if (a_key == "bMergeSame") return a_v.mergeSame;
             if (a_key == "bOpenOnMap") return a_v.openOnMap;
             if (a_key == "bNotifyArrive") return a_v.notifyArrive;
             if (a_key == "bNotifyLeave") return a_v.notifyLeave;
@@ -233,14 +263,14 @@ namespace QSO::Settings
         void LogValues(const char* a_when)
         {
             const auto& v = g_values;
-            logger::info("Settings ({}): bInterceptJournalKey={} bOpenOnMap={} bGroupHeadings={} iHotkey=0x{:02X} bShowCompleted={} bRememberSearch={} "
+            logger::info("Settings ({}): bInterceptJournalKey={} bOpenOnMap={} bGroupHeadings={} bShowReady={} iTextScale={} bFullscreen={} iHotkey=0x{:02X} bShowCompleted={} bRememberSearch={} "
                          "iMaxObjectives={} bNotifyArrive={} bNotifyLeave={} bNotifyNearby={} iNearbyRadius={} "
                          "bNearbyIncludeMisc={} iNearbyCooldown={} bNotifyUpdates={} iBoxStyle={} iBoxPosition={} "
-                         "iBoxSeconds={} iBoxScale={} iMaxBoxes={} iMinBoxSeconds={} [Capture] bEnabled={} bCaptureVerbose={} iLineSeconds={} [Look] iTheme={} "
+                         "iBoxSeconds={} iBoxScale={} iMaxBoxes={} iMinBoxSeconds={} iOverMenuStyle={} bMergeSame={} bGroupTimers={} iBountySeconds={} bLongNoteTime={} [Capture] bEnabled={} bCaptureVerbose={} iLineSeconds={} [Look] iTheme={} "
                          "[Crime] bNotifyBountyArrive={} bNotifyBountyChange={} iBountyCostLogMinutes={}",
-                a_when, v.interceptJournalKey, v.openOnMap, v.groupHeadings, v.hotkey, v.showCompleted, v.rememberSearch, v.maxObjectives, v.notifyArrive,
+                a_when, v.interceptJournalKey, v.openOnMap, v.groupHeadings, v.showReady, v.textScale, v.fullscreen, v.hotkey, v.showCompleted, v.rememberSearch, v.maxObjectives, v.notifyArrive,
                 v.notifyLeave, v.notifyNear, v.nearbyRadius, v.nearbyMisc, v.nearbyCooldown, v.notifyUpdates, v.boxStyle,
-                v.boxPosition, v.boxSeconds, v.boxScale, v.maxBoxes, v.minBoxSeconds, v.captureEnabled, v.captureVerbose, v.lineSeconds, v.theme,
+                v.boxPosition, v.boxSeconds, v.boxScale, v.maxBoxes, v.minBoxSeconds, v.overMenuStyle, v.mergeSame, v.groupTimers, v.bountySeconds, v.longNoteTime, v.captureEnabled, v.captureVerbose, v.lineSeconds, v.theme,
                 v.bountyArrive, v.bountyChange, v.bountyLogMinutes);
         }
     }

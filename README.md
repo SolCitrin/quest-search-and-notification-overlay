@@ -9,9 +9,15 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 - **Quest overlay (J, or Start on a controller):** every open quest with its objectives, place and journal text, grouped by type.
   - Search as you type.
   - Track (Enter), pin (P) and hide (H) quests, and show a quest on the world map (M).
-  - Tabs: Pinned, Nearby, Main, Side, Misc, Completed, Hidden and Notifications, plus System and General Stats, which
-    open the game's own journal on that tab.
+  - Tabs: Pinned, Nearby, Ready, Main, Side, Misc, Completed, Hidden and Notifications, plus System and General Stats,
+    which open the game's own journal on that tab. Completed on its own lists every quest you have finished.
   - Pins and hidden quests are saved in the SKSE co-save.
+- **Ready to turn in (1.5.0):** a READY tag and a Ready tab for quests you can hand in now: you carry what the
+  turn-in conversation asks for, or the next step hands something over after an earlier one was done. Covers jobs
+  where you hand over an item (missives, favours, fetch quests); never gold payments or bounties. `bShowReady`.
+- **Repeated jobs (1.5.0):** a quest you take again (a Missives job, for example) lists its finished earlier run under
+  Completed, tagged EARLIER RUN, instead of as still open.
+- **Big text and full screen (1.5.0):** text size 100% to 200% (`iTextScale`) and a full-screen option (`bFullscreen`).
 - **Controller support:** tap Start to open and close the overlay; hold Start for the game's pause menu. D-pad or
   left stick: move a gold ring anywhere (list, tabs, Sort / Untrack all, search box, details) · A: press · B: back to
   the list / close · X: pin · Y: show on map · R3: hide · LB / RB: walk the tabs · LT / RT: page up / down · right
@@ -22,16 +28,25 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 - **Game notifications as boxes (on by default; one switch on the Settings page turns them off):** the game's own
   top-left lines ("Gold added", "Autosaving...") become boxes in the same stack. The boxes wait while a menu, a loading screen or another mod's UI page (Prisma UI or Magelight UI) is open, and while another mod's window has the keyboard and mouse (IED, Outfit Distributor, SKSE Menu Framework...). Lines that the B612 notification
   manager handles are passed through to it.
+- **Over menu style (1.5.0, `iOverMenuStyle`):** #1 boxes wait until you close a menu (the default), #2 boxes show
+  while you talk, craft, loot, trade or look at the inventory or the map, #3 boxes show over everything except the
+  loading screen.
+- **Repeats merge (1.5.0, `bMergeSame`):** the same notification again shows as one box with a count on its top line,
+  like "(x3)", and its time starts over.
+- **Timers (1.5.0):** one time for every box (`bGroupTimers`, on by default; it overrides "Each game line stays"), or
+  separate times for quest boxes, bounty boxes and game lines. "+Time for long notes" (`bLongNoteTime`) gives long
+  boxes a little extra time.
 - **Notifications tab:** a history of everything that popped up in this game session, newest first, with times.
 - **Colour presets:** 29 looks in 7 groups (Classic, Factions, Ruins and realms, Peoples, Holds, Other worlds,
-  Accessibility), on the Settings page under Look > Colours; the wheel, the arrow keys or the D-pad flick through
+  Accessibility), on the Settings page under Display > Colours; the wheel, the arrow keys or the D-pad flick through
   them live. Every preset keeps text readable (High contrast and Colour-blind safe included). The notification boxes
   follow the preset. Saved as `iTheme` (`[Look]` in the INI; the ids never change).
 - **Bounty boxes:** arriving in a town of a hold where you are wanted shows your bounty in that hold, and every
-  change (a crime, a fine, jail, a quest) gets a box with the new amount. Works for mod holds with their own jail
-  too. Both are on the Settings page under Crime (`[Crime]` in the INI).
-- **Settings page** inside the overlay: colours, position, style, scale, box time, max boxes, crime (bounty
-  boxes), and more. Saved to
+  change (a crime, a fine, jail, a quest) gets a box with the new amount. A new bounty in a hold whose box is still
+  up counts up that box: the new total, the gold added ("+40") and a count. Works for mod holds with their own jail
+  too. Both are on the Settings page under Messages > Crime (`[Crime]` in the INI).
+- **Settings page** inside the overlay, with tabs along the top (Display, Quest list, Boxes, Messages): colours, text
+  size, position, style, scale, box times, max boxes, crime (bounty boxes), and more. Saved to
   `Documents/My Games/Skyrim Special Edition/SKSE/QuestSearchOverlay_Settings.ini`. Once you change anything there,
   that file overrides `QuestSearchOverlay.ini`; the page's Reset button goes back to the INI.
 - **TweenMenu Overhaul:** the installer can make its QUESTS entry open the overlay, or add a separate QUEST SEARCH
@@ -42,8 +57,8 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 - Skyrim **1.6.1170** or **1.7.104** (one DLL for both). These are the only supported versions.
   - **Not for Skyrim SE 1.5.97 or Skyrim VR:** on those it declines to load and writes a line to its log.
   - Other 1.6.x / 1.7.x versions are untested.
-- [SKSE64](https://skse.silverlock.org/) for your game version.
-- Address Library for SKSE Plugins (All in One).
+- [SKSE64](https://skse.silverlock.org/) for your game version. Tested with 2.2.6 on 1.6.1170 and 2.3.1 on 1.7.104.
+- Address Library for SKSE Plugins (All in One). Tested with version 13.
 - **Prisma UI (required):** 1.4.1 or newer on 1.6.1170;
   1.5.0 or newer on 1.7.104 (Prisma UI's first build for 1.7). Tested with 1.4.1 and 1.5.1. Without it the J key
   opens nothing (the pause menu's Quests tab still works).

@@ -287,6 +287,8 @@ namespace QSO::Overlay
                 ShowOnMap(text);
             } else if (text == "untrackall") {
                 UntrackAll();
+            } else if (text == "refresh") {
+                Refresh();  // 1.4.0: the page switched bShowReady on: READY needs a fresh read
             } else if (text == "gamemenu:system" || text == "gamemenu:stats") {
                 // 1.1.0: the SYSTEM / GENERAL STATS entries: close, then the vanilla Journal Menu on that tab.
                 const bool system = text == "gamemenu:system";
@@ -360,6 +362,15 @@ namespace QSO::Overlay
         View::Call("qsoOpened", data);
         logger::info("Overlay opened{} with {} quests ({} bytes of list data sent to the page).", a_byPad ? " by the gamepad" : "",
             snapshot.entries.size(), data.size());
+    }
+
+    void Escape()
+    {
+        if (!open.load() || !View::Exists()) {
+            return;
+        }
+        View::Call("qsoEsc", "");
+        logger::info("Overlay: Esc (the page steps back: Settings -> quest list -> closed).");
     }
 
     void Close(const char* a_reason)

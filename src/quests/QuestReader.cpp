@@ -1,4 +1,5 @@
 #include "QuestReader.h"
+#include "Ready.h"
 #include "Settings.h"
 
 #include <algorithm>
@@ -523,6 +524,71 @@ namespace QSO::Quests
             }
         }
 
+        // 1.4.0: TESQuest::currentInstanceID (+0x050, MEASURED on 1.6.1170 by 1.3.4-spike1) under SEH. -2 = faulted.
+        int ReadCurrentInstance(const RE::TESQuest* a_quest, std::uint32_t* a_out)
+        {
+            __try {
+                *a_out = a_quest->currentInstanceID;
+                return 0;
+            } __except (1) {
+                return -2;
+            }
+        }
+
+        // 1.4.0: entries of an earlier run (instance != the quest's current one) are finished runs. Falls back to the
+        // record's values (the pre-1.4.0 behaviour) for a quest whose read faults or looks implausible.
+        void MarkOldRuns(std::vector<Entry>& a_entries)
+        {
+            static bool logged = false;
+            if (!logged) {
+                logged = true;
+                const auto offset = static_cast<unsigned>(offsetof(RE::TESQuest, currentInstanceID));
+                logger::info("Quests: layout check: TESQuest is 0x{:X} bytes, currentInstanceID at +0x{:X} (expected 0x50){}; game {}.",
+                    sizeof(RE::TESQuest), offset, offset == 0x50 ? "" : " MISMATCH: old runs are not separated",
+                    REL::Module::get().version().string());
+            }
+            if constexpr (offsetof(RE::TESQuest, currentInstanceID) != 0x50) {
+                return;
+            }
+            std::map<std::uint32_t, std::uint32_t> newest;  // quest -> highest instance listed
+            for (const auto& e : a_entries) {
+                newest[e.formID] = std::max(newest[e.formID], e.instanceID);
+            }
+            int old = 0, faults = 0, implausible = 0;
+            for (auto& e : a_entries) {
+                const auto quest = RE::TESForm::LookupByID<RE::TESQuest>(e.formID);
+                std::uint32_t current = 0;
+                if (!quest || ReadCurrentInstance(quest, &current) != 0) {
+                    faults += quest ? 1 : 0;
+                    continue;
+                }
+                if (current == e.instanceID) {
+                    continue;
+                }
+                if (current < newest[e.formID]) {  // the current run must be the newest one listed
+                    ++implausible;
+                    continue;
+                }
+                e.oldRun = true;
+                e.active = false;
+                e.stage = 0;
+                // Newest objective first: a failed last step = a failed run, otherwise a finished one.
+                e.failed = !e.objectives.empty() && e.objectives.front().state == static_cast<std::uint32_t>(RE::QUEST_OBJECTIVE_STATE::kFailedDisplayed);
+                e.completed = !e.failed;
+                ++old;
+            }
+            if (faults || implausible) {
+                logger::warn("Quests: currentInstanceID: {} read fault(s), {} implausible value(s); those quests keep the record's state.", faults, implausible);
+            }
+            if (old) {
+                static int lastOld = -1;
+                if (old != lastOld) {
+                    logger::info("Quests: {} earlier run(s) of restarted quests filed as finished.", old);
+                    lastOld = old;
+                }
+            }
+        }
+
         bool Shown(RE::QUEST_OBJECTIVE_STATE a_state)
         {
             using S = RE::QUEST_OBJECTIVE_STATE;
@@ -830,6 +896,7 @@ namespace QSO::Quests
             }
             snap.entries[it->second].objectives.push_back(std::move(o));
         }
+        MarkOldRuns(snap.entries);
         // Journal descriptions, cached per (quest, instance, stage): only new or advanced quests cost a lookup.
         const auto start = std::chrono::steady_clock::now();
         std::size_t looked = 0;
@@ -896,6 +963,7 @@ namespace QSO::Quests
             questCount, known.size(), looked, snap.entries.size() - looked, ms, snap.mapTargets, snap.located, distances,
             snap.herePlaced ? std::format("outdoors in {:08X} at {:.0f}, {:.0f}", hereSpot.world, hereSpot.x, hereSpot.y) :
                               std::string("not placed"));
+        Ready::Mark(snap);  // 1.4.0
         return snap;
     }
 
@@ -977,9 +1045,10 @@ namespace QSO::Quests
             if (!a_rows) {
                 break;
             }
-            logger::info("{:3}. [{}] {}{}{}{} | {:08X} {} | {} | stage {} | instance {}", ++row, TypeName(e.type),
+            logger::info("{:3}. [{}] {}{}{}{}{}{} | {:08X} {} | {} | stage {} | instance {}", ++row, TypeName(e.type),
                 e.name.empty() ? "(no name)" : e.name, e.active ? "  <TRACKED>" : "", e.completed ? "  <COMPLETED>" : "",
-                e.failed ? "  <FAILED>" : "", e.formID, e.plugin, e.editorID, e.stage, e.instanceID);
+                e.failed ? "  <FAILED>" : "", e.oldRun ? "  <EARLIER RUN>" : "", e.ready ? "  <READY: " + e.readyWhy + ">" : "", e.formID,
+                e.plugin, e.editorID, e.stage, e.instanceID);
             for (const auto& o : e.objectives) {
                 logger::info("       - [{} #{}] {}{}{}", StateName(o.state), o.index, o.text,
                     o.mapTarget ? std::format("  (map target {:08X})", o.mapTarget) : std::string{},
@@ -1110,7 +1179,10 @@ namespace QSO::Quests
                 out += '}';
             }
             out += ']';
-            out += std::format(R"(,"tracked":{},"completed":{},"failed":{},"objectives":[)", e.active, e.completed, e.failed);
+            out += std::format(R"(,"tracked":{},"completed":{},"failed":{},"oldRun":{},"ready":{},"readyWhy":)", e.active, e.completed,
+                e.failed, e.oldRun, e.ready);
+            AppendString(out, e.readyWhy);
+            out += R"(,"objectives":[)";
             for (std::size_t k = 0; k < e.objectives.size(); ++k) {
                 out += std::format(R"({}{{"state":{},"index":{},"map":{},)", k ? "," : "", e.objectives[k].state,
                     e.objectives[k].index, e.objectives[k].mapTarget ? "true" : "false");

@@ -91,8 +91,8 @@ h1 { margin: 0; font-size: 1.55rem; letter-spacing: 0.22em; text-transform: uppe
 .chip.nearby.glow { color: var(--gold); border-color: var(--gold); animation: qso-glow 2.4s ease-in-out infinite; }
 .chip.nearby.on { color: var(--ink); background: var(--gold-soft); border-color: var(--gold); }
 @keyframes qso-glow {
-  0%, 100% { box-shadow: 0 0 0.15rem var(--glow-lo); }
-  50% { box-shadow: 0 0 0.7rem var(--glow-hi); }
+  0%, 100% { box-shadow: 0 0 0.225rem var(--glow-lo); }
+  50% { box-shadow: 0 0 1.05rem var(--glow-hi); }
 }
 #status { margin-left: auto; color: var(--muted); font-size: 0.78rem; }
 
@@ -167,15 +167,85 @@ footer .k-pad, footer .k-pad-hist { display: none; }
 #scroll.pad-list { outline: 2px solid var(--gold); outline-offset: -2px; box-shadow: 0 0 10px var(--line); border-radius: 3px; }
 .tag-here { color: var(--on-gold); background: var(--gold); border-color: var(--gold); }
 .tag-hold { color: var(--gold); border-color: var(--line-mid); }
+/* 1.4.0 READY: as eye-catching as HERE (gold), but outlined with a glow and a tick, so the two never look alike. */
+.tag-ready { color: var(--gold); background: var(--gold-soft); border-color: var(--gold); font-weight: bold;
+  box-shadow: 0 0 0.525rem var(--glow-hi); }  /* 1.5.0 R2: glow 50% bigger (user, TESTING-1.5.0 G1); was 0.35rem */
+.tag-ready::before { content: "\2713\00A0"; }
+.chip.tab.ready.glow { color: var(--gold); border-color: var(--gold); animation: qso-glow 2.4s ease-in-out infinite; }
+.chip.tab.ready.on { color: var(--ink); background: var(--gold-soft); border-color: var(--gold); animation: none; }
 
 /* ---- 0.11.0 Settings page (inside the panel, in place of the list) ---- */
 .head-right { display: flex; align-items: baseline; gap: 0.8rem; }
 #panel.settings-open .search, #panel.settings-open .filters, #panel.settings-open #columns, #panel.settings-open #toast,
-#panel.settings-open footer { display: none; }
-#settings { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.9rem; padding-right: 0.4rem; }
+#panel.settings-open > footer { display: none; }
+#settings { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0.6rem; }
 #settings[hidden] { display: none; }
-#settings::-webkit-scrollbar { width: 0.4rem; }
-#settings::-webkit-scrollbar-thumb { background: var(--line); }
+/* 1.5.0 Settings tabs along the top (design/settings-tabs-sketch-2026-12-04.png): the selected tab joins the page
+   below like a folder tab. The tab row overlaps the page's top border by 1px; the selected tab sits above it with no
+   bottom line and the page's own fill, so the two read as one piece. Text centred. */
+.s-tabbar { display: flex; align-items: flex-end; gap: 0.4rem; padding: 0 0.7rem; margin-bottom: calc(-0.6rem - 1px);
+  position: relative; z-index: 2; overflow-x: auto; flex: 0 0 auto; }
+.s-tab { flex: 0 1 auto; min-width: 7.5rem; white-space: nowrap; text-align: center; justify-content: center; padding: 0.4rem 1.1rem;
+  font-size: 0.82rem; color: var(--muted); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line-faint);
+  border-bottom-color: var(--line); }
+.s-tab:hover { color: var(--ink); border-color: var(--line-mid); border-bottom-color: var(--line); }
+.s-tab.on, .s-tab.on:hover { color: var(--gold); background: var(--panel-solid); border-color: var(--line);
+  border-bottom-color: transparent; padding-top: 0.55rem; }
+.s-page { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.9rem;
+  padding: 0.9rem 1rem 0.6rem; border: 1px solid var(--line); background: var(--panel-solid); position: relative; z-index: 1; }
+.s-page::-webkit-scrollbar { width: 0.4rem; }
+.s-page::-webkit-scrollbar-thumb { background: var(--line); }
+.s-page .s-group:last-child { border-bottom: 0; }
+.s-where { margin: 0; color: var(--muted); font-size: 0.7rem; opacity: 0.75; }
+.s-tabbar::-webkit-scrollbar { height: 0.3rem; }
+.s-tabbar::-webkit-scrollbar-thumb { background: var(--line); }
+/* 1.5.0 big text (150% and up): a taller panel, and Settings hints go under their control instead of beside it */
+#panel.big-text { height: 94vh; max-width: 98vw; }
+#panel.big-text .s-row { flex-wrap: wrap; row-gap: 0.2rem; }
+#panel.big-text .s-row .s-hint { flex-basis: 100%; }
+#panel.big-text .s-label { width: 11rem; }
+#panel.big-text { padding: 0.7rem 1rem 0.5rem; gap: 0.5rem; }
+#panel.big-text .head { flex-wrap: wrap; row-gap: 0.15rem; }        /* tags go under a long name instead of squeezing it */
+#panel.big-text #scroll { flex-basis: 64%; overflow-x: hidden; }
+#panel.big-text #detail { flex-basis: 36%; }
+#panel.big-text .tabs { flex-basis: 8.5rem; }
+#panel.big-text footer { gap: 0.2rem 0.9rem; padding-top: 0.35rem; }
+#panel.big-text header { padding-bottom: 0.3rem; }
+#panel.big-text h1 { font-size: 1.3rem; }
+/* key reminders along the bottom of Settings, as under the quest list (keyboard or pad hints) */
+.s-keys { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; color: var(--muted); font-size: 0.74rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.s-keys .k-pad { display: none; }
+#panel.pad .s-keys .k-pad { display: inline; }
+#panel.pad .s-keys .k-key { display: none; }
+
+/* 1.5.0 full screen (bFullscreen): the panel fills the screen edge to edge.
+   1.5.0 R2 (user, TESTING-1.5.0 C8): the edges are sized from the screen, not from the text size, so 200% text no longer
+   doubles the empty margin round the panel (1.4rem x 2rem at 200% was about 50 x 72 px at 1080p): now about 10 x 14 px. */
+#panel.full { width: 100vw; max-width: 100vw; height: 100vh; border: 0; box-shadow: none;
+  padding: max(6px, 0.9vh) max(8px, 0.75vw) max(4px, 0.6vh); gap: max(6px, 0.8vh); }
+#panel.full.big-text { padding: max(5px, 0.6vh) max(6px, 0.5vw) max(3px, 0.4vh); gap: max(4px, 0.5vh); }
+#panel.full .columns { gap: max(8px, 0.7vw); }
+#panel.full.big-text #scroll { flex-basis: 66%; }
+#panel.full.big-text #detail { flex-basis: 34%; }
+#panel.full .s-page { padding: 0.7rem 0.8rem 0.5rem; }
+
+/* 1.5.0 R2: Over menu style #1 #2 #3 (small square buttons) and greyed timers (Group timers on) */
+.s-chips.s-nums { flex-wrap: nowrap; flex-shrink: 0; }
+.chip.s-num { min-width: 2.4rem; text-align: center; justify-content: center; font-weight: bold; }
+.s-value.s-grey { color: var(--muted); opacity: 0.6; }
+/* 1.5.0 R2: a Settings tab whose page scrolls says so: a bar along the page's bottom edge until it is scrolled to the
+   end, and a wider, brighter scroll bar */
+.s-more { margin: calc(-2rem - 0.6rem - 1px) calc(0.7rem + 1px) 1px 1px; height: 2rem; position: relative; z-index: 3; display: flex;
+  align-items: flex-end; justify-content: center; padding-bottom: 0.2rem; font-size: 0.8rem; color: var(--gold);
+  letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0), var(--panel-solid) 50%); }
+.s-more[hidden] { display: none; }
+.s-page.scrolls::-webkit-scrollbar { width: 0.6rem; }
+.s-page.scrolls::-webkit-scrollbar-track { background: var(--line-faint); }
+.s-page.scrolls::-webkit-scrollbar-thumb { background: var(--line-strong); }
+/* 1.5.0 big text: the tab column scrolls on its own when the tabs no longer fit */
+.tabs::-webkit-scrollbar { width: 0.35rem; }
+.tabs::-webkit-scrollbar-thumb { background: var(--line); }
 .s-group { border-bottom: 1px solid var(--line-faint); padding-bottom: 0.8rem; }
 .s-group h2 { margin: 0 0 0.5rem; font-size: 0.8rem; font-weight: normal; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
 .s-row { display: flex; align-items: center; gap: 0.8rem; margin: 0.35rem 0; }

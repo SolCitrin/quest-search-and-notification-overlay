@@ -236,8 +236,12 @@ namespace QSO::Bounty
                         vanilla += (vanilla.empty() ? "" : "; ") + std::format("Bounty in {} cleared (was {} gold)", c.t->name, Gold(c.from));
                     } else {
                         const auto sign = delta > 0 ? "+" + Gold(delta) : "−" + Gold(-delta);
-                        boxes.push_back(Box("bounty", "Bounty · " + c.t->name, Gold(c.to) + " gold",
-                            Join({ sign, cause ? cause : "", ViolentNote(c.t->faction, c.to) }), ""));
+                        const auto rest = Join({ cause ? cause : "", ViolentNote(c.t->faction, c.to) });
+                        // 1.5.0 R2: mkey / add / rest let the page count up a box of the same hold still on screen
+                        // (bMergeSame): new total, the gold added by all changes, "(x2)".
+                        boxes.push_back(Box("bounty", "Bounty · " + c.t->name, Gold(c.to) + " gold", Join({ sign, rest }), "") +
+                                        std::format(R"(,"mkey":{},"add":{},"rest":{})", Quests::JsonString("bounty:" + c.t->name), delta,
+                                            Quests::JsonString(rest)));
                         vanilla += (vanilla.empty() ? "" : "; ") +
                                    std::format("Bounty in {}: {} gold ({}{})", c.t->name, Gold(c.to), delta > 0 ? "+" : "-", Gold(delta > 0 ? delta : -delta));
                     }

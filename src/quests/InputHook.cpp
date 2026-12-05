@@ -786,7 +786,7 @@ namespace QSO::InputHook
                         if (type == RE::INPUT_EVENT_TYPE::kButton) {
                             const auto button = static_cast<RE::ButtonEvent*>(event);
                             if (button->GetIDCode() == 0x01 && button->IsDown()) {  // Esc
-                                SKSE::GetTaskInterface()->AddTask([] { Overlay::Close("Esc"); });
+                                SKSE::GetTaskInterface()->AddTask([] { Overlay::Escape(); });  // 1.5.0 R2 (B8): one step back
                             }
                         }
                     }

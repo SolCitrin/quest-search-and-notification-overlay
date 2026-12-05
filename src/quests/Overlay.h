@@ -16,6 +16,9 @@ namespace QSO::Overlay
     // search box, and shows pad button hints.
     void Open(bool a_byPad = false);
     void Close(const char* a_reason);
+    // 1.5.0 R2 (B8): Esc while the overlay is open. The page steps back one level: an open preset list closes, Settings
+    // goes back to the quest list, the quest list closes the overlay (the page then asks for "close"). Main thread.
+    void Escape();
 
     // A save was loaded or a new game started: the page forgets what it had seen (for its NEW badges).
     void OnGameLoaded();

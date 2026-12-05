@@ -57,6 +57,12 @@ namespace QSO::Quests
         // 0.15.0: notes of a running, not completed quest that the player holds or has read (spoiler guard).
         // Filled only by Read(false) (the overlay), never by the quiet nearby reads.
         std::vector<Note>      notes;
+        // 1.4.0: a finished earlier run of a quest that restarts (Missives, radiant jobs): its instance is not the quest's
+        // currentInstanceID. completed/failed come from its own objectives, never from the quest record; no pin or hide.
+        bool                   oldRun = false;
+        // 1.4.0 "Ready to turn in" (Ready.cpp; overlay reads only, and only with bShowReady on).
+        bool                   ready = false;
+        std::string            readyWhy;
     };
 
     struct Snapshot

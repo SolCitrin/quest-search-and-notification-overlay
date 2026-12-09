@@ -3,7 +3,7 @@
 An SKSE plugin with a Prisma UI page for Skyrim (versions 1.6.1170 and 1.7.104). It replaces the J journal with a
 searchable quest overlay, and shows the game's top-left notifications as readable boxes that stay on screen.
 
-**Download:** [ModHold](https://modholdmods.com/g/skyrim-se/mods/2145/qsno-quest-search-and-notification-overlay)
+**Download:** the zip on this repository's Releases page.
 
 ## Features
 - **Quest overlay (J, or Start on a controller):** every open quest with its objectives, place and journal text, grouped by type.

@@ -12,10 +12,8 @@ namespace QSO::Overlay
     // other mods while this is set (the page still receives typing through PrismaUI's own window hook).
     bool IsOpen() noexcept;
 
-    // Main thread only. a_byPad: opened with the gamepad (1.1.0): the page starts with the list selected, not the
-    // search box, and shows pad button hints.
-    void Open(bool a_byPad = false);
-    void Close(const char* a_reason);
+    void Open(bool a_byPad = false, const char* a_why = nullptr);
+    void Close(const char* a_reason, const char* a_why = nullptr);
     // 1.5.0 R2 (B8): Esc while the overlay is open. The page steps back one level: an open preset list closes, Settings
     // goes back to the quest list, the quest list closes the overlay (the page then asks for "close"). Main thread.
     void Escape();

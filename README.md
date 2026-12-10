@@ -7,7 +7,7 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 
 ## Features
 - **Quest overlay (J, or Start on a controller):** every open quest with its objectives, place and journal text, grouped by type.
-  - Search as you type.
+  - Search as you type. Esc (or B on a controller) clears the search first; the next Esc closes the overlay.
   - Track (Enter), pin (P) and hide (H) quests, and show a quest on the world map (M).
   - Tabs: Pinned, Nearby, Ready, Main, Side, Misc, Completed, Hidden and Notifications, plus System and General Stats,
     which open the game's own journal on that tab. Completed on its own lists every quest you have finished.
@@ -17,7 +17,16 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
   where you hand over an item (missives, favours, fetch quests); never gold payments or bounties. `bShowReady`.
 - **Repeated jobs (1.5.0):** a quest you take again (a Missives job, for example) lists its finished earlier run under
   Completed, tagged EARLIER RUN, instead of as still open.
-- **Big text and full screen (1.5.0):** text size 100% to 200% (`iTextScale`) and a full-screen option (`bFullscreen`).
+- **Big text and full screen (1.5.0):** text size 70% to 200% (`iTextScale`; 70% since 1.6.0) and a full-screen option
+  (`bFullscreen`).
+- **Bug report (1.6.0):** Settings > Help. "Create bug report" zips this mod's log, the log of the launch before
+  (`QuestSearchOverlay-previous.log`), the newest Crash Logger crash logs and a `summary.txt` (game, SKSE, Prisma UI and
+  mod versions, settings) into `Documents/My Games/Skyrim Special Edition/SKSE/QSNO Reports/`, with the Windows user
+  name replaced by `<user>`, and shows it in Windows Explorer. "Report on GitHub" opens this repository's bug report
+  form. The tab also lists where the mod keeps its files.
+- **Crash notice (1.6.0):** when the newest crash log names `QuestSearchOverlay.dll` in its call stack, the overlay
+  shows a yellow notice (Go to Settings / Dismiss) on every opening until dismissed; once per crash (`[Bug report]
+  sLastCrashSeen` in the settings file).
 - **Controller support:** tap Start to open and close the overlay; hold Start for the game's pause menu. D-pad or
   left stick: move a gold ring anywhere (list, tabs, Sort / Untrack all, search box, details) · A: press · B: back to
   the list / close · X: pin · Y: show on map · R3: hide · LB / RB: walk the tabs · LT / RT: page up / down · right
@@ -45,10 +54,10 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
   change (a crime, a fine, jail, a quest) gets a box with the new amount. A new bounty in a hold whose box is still
   up counts up that box: the new total, the gold added ("+40") and a count. Works for mod holds with their own jail
   too. Both are on the Settings page under Messages > Crime (`[Crime]` in the INI).
-- **Settings page** inside the overlay, with tabs along the top (Display, Quest list, Boxes, Messages): colours, text
-  size, position, style, scale, box times, max boxes, crime (bounty boxes), and more. Saved to
+- **Settings page** inside the overlay, with tabs along the top (Display, Quest list, Boxes, Messages, Help): colours,
+  text size, position, style, scale, box times, max boxes, crime (bounty boxes), and more. Saved to
   `Documents/My Games/Skyrim Special Edition/SKSE/QuestSearchOverlay_Settings.ini`. Once you change anything there,
-  that file overrides `QuestSearchOverlay.ini`; the page's Reset button goes back to the INI.
+  that file overrides `QuestSearchOverlay.ini`; the page's Reset button goes back to the INI (it asks first).
 - **TweenMenu Overhaul:** the installer can make its QUESTS entry open the overlay, or add a separate QUEST SEARCH
   entry.
 - **For other mods:** the SKSE mod event `QSNO_OpenQuests` opens the overlay.
@@ -69,11 +78,26 @@ game's pause menu; typing a search needs a keyboard. The controller layout is fi
 PlayStation controllers should work through Steam Input (or DS4Windows). I don't have a PlayStation 5 controller to
 test with right now, but I can borrow one: if a PlayStation pad gives you trouble, please report it.
 
+## Reporting a bug
+In the game: open the overlay, Settings > Help, **Create bug report**. Then **Report on GitHub** opens the bug report
+form here; drag the new .zip from the Explorer window into the form. No GitHub account? Post it on the site you
+downloaded the mod from.
+
 ## Installing
 Install the release zip with Mod Organizer 2 or Vortex; its installer asks one question, about TweenMenu Overhaul.
 Tested with Mod Organizer 2. Not tested with Vortex.
 By hand: copy `Core/` into `Data`, plus at most one of the two `TweenMenu Overhaul - …` folders (README.txt in the
 zip).
+
+## Technical notes
+- It takes over the Journal key (J, and Start on a controller) from gameplay. The vanilla journal stays one step away: the System / General Stats entries, holding Start, or Esc and the pause menu's tabs. If you rebind Journal in the Controls menu, the overlay moves with it.
+- J is read where the game itself opens the journal, so while another mod's window has the keyboard (IED, Outfit Distributor, SKSE Menu Framework...), J types there and doesn't open the overlay.
+- A custom key (iHotkey in the INI) is seen by the game too: pick one that isn't bound to anything in the Controls menu.
+- Boxes wait while a Prisma UI or Magelight UI page has the focus (SkyrimNet's chat, SeverActions), and while another mod's window has the keyboard and mouse (IED, Outfit Distributor, SKSE Menu Framework...), unless you pick Over menu style #3.
+- Bounty boxes read every crime faction the game loads, including ones added by other mods (in LoreRim it finds Wyrmstooth, the Alik'r Desert, Cormar Valley and House Redoran). A crime faction without a name gets no box (the game shows its own line instead), and one without a jail gets no arrival box.
+- A game line that is only an icon (Oblivion Interaction Icons' save icon, for example) is left to the game, which draws the icon.
+- Misc quests: Skyrim shows misc markers on the compass only while the vanilla journal's "Miscellaneous" entry is ticked. Tracking a misc quest here ticks it for you, and opening the overlay ticks it again if it was unticked while a misc quest is tracked.
+- Other mods can open the overlay with the SKSE mod event QSNO_OpenQuests.
 
 ## Building
 Windows, Visual Studio 2022 (C++ desktop workload). Put the dependencies in `deps\`:
@@ -100,3 +124,9 @@ version. It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE).
 It is built with CommonLibSSE-NG, which is GPL-3.0-or-later with a Modding Exception and a Linking Exception (see
 that project's `EXCEPTIONS.md`). Other parts it uses keep their own licences: spdlog (MIT), rapidcsv (BSD-3-Clause),
 DirectXTK (MIT) and Prisma UI (its own licence).
+
+## User appreciation
+Thanks to the players whose bug reports and ideas made this mod better:
+- **Sasspiria** - misc quests tracked from the overlay missing from the compass (fixed in 1.3.2), and J opening the overlay while typing in another mod's window (fixed in 1.3.3).
+- **EliasMrDarkness** - asked for bigger text (text size setting, added in 1.5.0).
+- **Ma7ice** - asked for notification boxes over menus (Over menu style, added in 1.5.0).

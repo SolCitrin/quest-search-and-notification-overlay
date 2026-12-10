@@ -121,6 +121,7 @@
     if (typeof window.qsoCommand === 'function') window.qsoCommand(command);
   }
 
+
   window.addEventListener('error', function (e) {
     send('log:JS error ' + (e && e.message ? e.message : '?') + ' at ' + (e && e.filename ? e.filename : '?') + ':' +
       (e && e.lineno ? e.lineno : '?'));
@@ -388,7 +389,10 @@
       return true;
     }
     for (var j = waiting.length - 1; j >= 0; j--) {
-      if (waiting[j].merge && sameKey(waiting[j]) === key) { waiting[j].count = (waiting[j].count || 1) + 1; return true; }
+      if (waiting[j].merge && sameKey(waiting[j]) === key) {
+        waiting[j].count = (waiting[j].count || 1) + 1;
+        return true;
+      }
     }
     return false;
   }
@@ -398,7 +402,10 @@
     max = Math.max(1, Math.min(10, Number(d.max) || 5));
     if (d.merge && mergeInto(d)) return;
     waiting.push(d);
-    while (waiting.length > WAIT_CAP) { waiting.shift(); folded += 1; }
+    while (waiting.length > WAIT_CAP) {
+      var gone = waiting.shift();
+      folded += 1;
+    }
   }
 
   // Puts every box that is next in line into the queue, in id order.

@@ -185,11 +185,13 @@ namespace QSO::Boxes
             return out + "\"";
         }
 
+        constexpr const char* TestTag() { return ""; }  // release: the box JSON is exactly as before rc5
+
         // Position, size and the box limit are shared by both kinds (one stack); the seconds are per kind.
         void SendQuest(const std::string& a_fields)
         {
             const auto& o = Settings::Get();
-            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},{}}})", ++boxSeq,
+            View::Call("qsoToast", std::format(R"({{{}"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},{}}})", TestTag(), ++boxSeq,
                                        o.boxPosition, QuestSeconds(a_fields), o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
                                        o.mergeSame ? 1 : 0, o.longNoteTime ? 1 : 0, a_fields));
             pagePending = true;
@@ -200,8 +202,8 @@ namespace QSO::Boxes
         void SendLine(const std::string& a_text, bool a_fold)
         {
             const auto& o = Settings::Get();
-            View::Call("qsoToast", std::format(R"({{"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},"box":"game","fold":{},"text":{}}})",
-                                       ++boxSeq, o.boxPosition, LineSeconds(), o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
+            View::Call("qsoToast", std::format(R"({{{}"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},"box":"game","fold":{},"text":{}}})",
+                                       TestTag(), ++boxSeq, o.boxPosition, LineSeconds(), o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
                                        o.mergeSame && !a_fold ? 1 : 0, o.longNoteTime ? 1 : 0, a_fold ? "true" : "false", JsonString(a_text)));
             pagePending = true;
         }

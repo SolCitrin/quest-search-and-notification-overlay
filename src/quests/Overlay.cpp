@@ -6,6 +6,7 @@
 #include "Settings.h"
 
 #include "Bounty.h"
+#include "BugReport.h"
 #include "Boxes.h"
 #include "View.h"
 
@@ -277,8 +278,10 @@ namespace QSO::Overlay
         {
             if (text == "toasttest") {
                 TestToasts();
-            } else if (text == "close") {
-                Close("page asked (Esc or J outside the search box)");
+            } else if (text == "close" || text.starts_with("close:")) {
+                const auto why = text.size() > 6 ? text.substr(6) : std::string();
+                const bool known = why == "esc" || why == "key" || why == "pad";
+                Close("page asked (Esc or J outside the search box)", known ? why.c_str() : nullptr);
             } else if (text.starts_with("track:")) {
                 Track(text);
             } else if (text.starts_with("pin:") || text.starts_with("hide:")) {
@@ -287,6 +290,8 @@ namespace QSO::Overlay
                 ShowOnMap(text);
             } else if (text == "untrackall") {
                 UntrackAll();
+            } else if (BugReport::OnCommand(text)) {
+                // 1.6.0: "bugreport", "openfolder:<reports|logs|github>" (Settings > Help > Bug report)
             } else if (text == "refresh") {
                 Refresh();  // 1.4.0: the page switched bShowReady on: READY needs a fresh read
             } else if (text == "gamemenu:system" || text == "gamemenu:stats") {
@@ -322,7 +327,7 @@ namespace QSO::Overlay
 
     void CountBlocked(unsigned a_events) noexcept { blocked += a_events; }
 
-    void Open(bool a_byPad)
+    void Open(bool a_byPad, const char* a_why)
     {
         static bool firstDump = true;
         const auto  snapshot = Quests::Read();
@@ -355,13 +360,15 @@ namespace QSO::Overlay
         // {"build":..,"journalKey":<DirectInput scan code>,"list":{"valid":..,"problem":..,"quests":[...]}}
         const auto& opt = Settings::Get();
         const auto  data = std::format(
-            R"({{"build":"{}","loadId":{},"journalKey":{},"options":{{"showCompleted":{},"rememberSearch":{},"maxObjectives":{}}},"settings":{},"captureHooked":{},"b612":{},"pins":{},"hidden":{},"pad":{},"gameMenu":{},"list":{}}})",
+            R"({{"build":"{}","loadId":{},"journalKey":{},"options":{{"showCompleted":{},"rememberSearch":{},"maxObjectives":{}}},"settings":{},"captureHooked":{},"b612":{},"pins":{},"hidden":{},"pad":{},"gameMenu":{},"report":{},"crashNotice":{},"list":{}}})",
             QSO_VERSION_STRING, loadId, InputHook::CurrentJournalKey(), opt.showCompleted, opt.rememberSearch, opt.maxObjectives,
             Settings::PageJson(), Boxes::CaptureHooked(), Boxes::B612Present(), Pins::Json(), Pins::HiddenJson(), a_byPad,
-            InputHook::GameMenuAvailable(), Quests::ToJson(snapshot));
+            InputHook::GameMenuAvailable(), BugReport::PathsJson(), Quests::JsonString(BugReport::CrashNotice()),  // 1.6.0
+            Quests::ToJson(snapshot));
         View::Call("qsoOpened", data);
         logger::info("Overlay opened{} with {} quests ({} bytes of list data sent to the page).", a_byPad ? " by the gamepad" : "",
             snapshot.entries.size(), data.size());
+        (void)a_why;
     }
 
     void Escape()
@@ -373,7 +380,7 @@ namespace QSO::Overlay
         logger::info("Overlay: Esc (the page steps back: Settings -> quest list -> closed).");
     }
 
-    void Close(const char* a_reason)
+    void Close(const char* a_reason, const char* a_why)
     {
         if (!open.load()) {
             return;
@@ -385,6 +392,7 @@ namespace QSO::Overlay
         logger::info("Overlay closed ({}); {} keyboard input events (down + every held frame + up + typed character, not "
                      "presses) were kept from the game and other mods while it was open.",
             a_reason, blocked.load());
+        (void)a_why;
     }
 
     bool Toast(const std::string& a_fields) { return Boxes::PushQuest(a_fields); }

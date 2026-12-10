@@ -1,0 +1,125 @@
+Quest Search and Notification Overlay 1.6.0
+===========================================
+
+Description
+-----------
+A fast, searchable quest overlay in place of the journal for Skyrim. Press J (or Start on a controller) and every open
+quest is in one list you can search as you type. It also shows quest boxes near your objectives and turns the game's
+top-left notifications into boxes that stay long enough to read (on by default; one switch on the Settings page).
+
+Main features
+-------------
+- Searchable quest list with objectives, places and journal text. Track, pin, hide, or show a quest on the map.
+  Esc (or B on a controller) clears the search first; the next Esc closes the overlay.
+- Tabs: Pinned, Nearby, Ready, Main, Side, Misc, Completed, Hidden, Notifications, plus System and General Stats, which open
+  the game's own journal on that tab.
+- Keyboard, mouse or controller. A gold ring moves with the arrow keys or the D-pad: left to the tabs, right into the
+  details, up to the buttons and the search box. Enter (or A) presses. Hover a quest with the mouse to preview it.
+- Controller: tap Start to open and close it, hold Start for the game's pause menu. The layout uses Xbox button names;
+  PlayStation pads should work through Steam Input (or DS4Windows).
+- 29 colour presets (Settings > Display > Colours): Thalmor gold (the default), the factions, the holds, Dwemer,
+  Daedric and more, plus High contrast and Colour-blind safe. The notification boxes take the same colours.
+- Bounty boxes: arriving in a town where you are wanted shows your bounty in that hold, and every change (a crime,
+  a fine, jail, a quest) shows a box with the new amount. Both can be switched off (Settings > Messages > Crime).
+- Ready to turn in: a READY tag and a Ready tab for quests you can hand in now (you carry what the turn-in asks
+  for, or the next step hands something over after an earlier one was done). For now it only covers jobs like
+  missives, favours and fetch quests where you hand over an item; not story steps that only send you to talk to
+  someone, gold payments or bounties. Can be switched off on the Settings page.
+- Big text and full screen (Settings page, Display): text size from 70% to 200% for big screens and playing from a
+  distance, and an option to fill the whole screen.
+- Over menu style (Settings page, Boxes): #1 boxes wait for menus (the default), #2 boxes show while you talk,
+  craft, loot or trade, #3 boxes show over everything except the loading screen.
+- Repeats merge: the same notification again shows as one box with a count, like "(x3)", and a new bounty in a hold
+  whose box is still up counts up that box. Can be switched off.
+- Group timers (Settings page, Boxes; on by default): one time for every box, or separate times for quest boxes,
+  bounty boxes and game notifications. "+Time for long notes" (on by default) gives long boxes a little extra time;
+  off, every box stays exactly its timer.
+- Bug report (new in 1.6.0, Settings > Help): "Create bug report" puts this mod's logs, the newest crash logs and a
+  summary of your versions and settings into one .zip, with your Windows user name taken out, and shows it in Windows
+  Explorer. The Help tab also lists where the mod keeps its files.
+- Crash notice (new in 1.6.0): if your newest crash log names this mod, the overlay shows a yellow notice with
+  Go to Settings and Dismiss. It stays until you dismiss it, once per crash.
+- Quest boxes, game-notification boxes (can be switched off), a Notifications history and a Settings page.
+
+Requirements
+------------
+- Skyrim 1.6.1170 or 1.7.104, the newest Steam version (not Skyrim SE 1.5.97, not Skyrim VR).
+- SKSE64 for your game version (tested with 2.2.6 on 1.6.1170 and 2.3.1 on 1.7.104).
+- Address Library for SKSE Plugins (All in One; tested with version 13).
+- Prisma UI: 1.4.1 or newer on 1.6.1170; 1.5.0 or newer on 1.7.104 (tested with 1.4.1 and 1.5.1).
+- Optional: TweenMenu Overhaul 1.2.1 or newer, to open the overlay from its menu.
+
+Compatibility
+-------------
+- It takes over the Journal key (J, and Start on a controller) from gameplay. The vanilla journal stays one step away:
+  the System / General Stats entries, holding Start, or Esc.
+- J is read where the game itself opens the journal, so while another mod's window has the keyboard (IED, Outfit
+  Distributor, SKSE Menu Framework...), J types there and doesn't open the overlay.
+- A custom key (iHotkey in the INI, with bInterceptJournalKey=0) is seen by the game too: pick one that isn't bound to
+  anything in the game's Controls menu.
+- Boxes wait while a menu, another mod's UI page (Prisma UI or Magelight UI) or another mod's window that has the
+  keyboard and mouse (IED, Outfit Distributor, SKSE Menu Framework...) is open. Over menu style #2 lets them show over
+  conversations, crafting, inventory, containers, barter, gifts, training, lockpicking, favourites, magic and the map;
+  #3 over everything except the loading screen and the main menu.
+- A game line that is only an icon (Oblivion Interaction Icons' save icon, for example) is left to the game, which
+  draws the icon.
+- Tracking a misc quest also turns on the vanilla journal's "Miscellaneous" entry, which the game needs to show
+  misc markers on the compass. If it gets unticked there, QSNO ticks it again the next time it opens while a misc
+  quest is tracked.
+- Bounty boxes read every crime faction the game loads, including ones added by other mods. A crime faction without
+  a name gets no box (the game shows its own line instead), and one without a jail gets no arrival box.
+- Other mods can open the overlay with the SKSE mod event QSNO_OpenQuests.
+- Missives (and Missives - Voice and Quest Expansion) - With it, a missive job you take again lists its earlier,
+  finished run under Completed (tagged EARLIER RUN) instead of as still open, and a gather missive gets the READY tag
+  once you carry the items. Tested with LoreRim's Missives 2.03 and Voice and Quest Expansion 1.6.0.
+- LoreRim - Built and tested on LoreRim 5.0.4.
+- Quest Journal Limit Bug Fixer - Recommended. Skyrim's journal can drop quests from its list once too many objectives
+  pile up (the quest-limit bug). This mod does not fix that bug itself: a quest the game dropped is missing here too.
+  The Quest Journal Limit Bug Fixer brings those quests back. Tested alongside it in LoreRim (0.2.1).
+- Crash Logger - With it, the crash notice can show and the bug report includes the newest crash logs. Without it,
+  there is no crash notice and the report holds the logs only.
+- No plugin (.esp). Safe to add or remove mid-playthrough. Pins and hidden quests are kept in the SKSE co-save (the
+  .skse file next to each save); after removal they are simply ignored.
+
+Installation
+------------
+With a mod manager (recommended): install this archive. The installer asks one question, about TweenMenu Overhaul; if
+you don't use that mod, keep "I don't use TweenMenu Overhaul". Tested with Mod Organizer 2. Not tested with Vortex.
+
+Installing by hand:
+1. Copy everything inside the "Core" folder into your Skyrim "Data" folder.
+2. Only if you use TweenMenu Overhaul, also copy the inside of ONE of these two folders into "Data":
+   - "TweenMenu Overhaul - Add" (recommended when installing by hand): a separate QUEST SEARCH entry;
+     TweenMenu Overhaul's QUESTS entry stays. It adds one new file and changes nothing of TweenMenu Overhaul's.
+   - "TweenMenu Overhaul - Replace": TweenMenu Overhaul's QUESTS entry opens this overlay. By hand this OVERWRITES
+     TweenMenu Overhaul's own interface/tweenoptions/quests.json in Data; to undo it later you must reinstall
+     TweenMenu Overhaul. (A mod manager keeps both files and lets you undo it by disabling this mod.)
+The "fomod" folder is only for mod managers.
+
+Settings: open the overlay, then the Settings button, or edit SKSE/Plugins/QuestSearchOverlay.ini.
+
+Reporting a bug
+---------------
+Open the overlay, then Settings > Help, and click "Create bug report". Send the .zip it makes through "Report on
+GitHub" (the bug report form), or post it on the site you downloaded the mod from. The log is
+Documents/My Games/Skyrim Special Edition/SKSE/QuestSearchOverlay.log; the launch before is kept next to it as
+QuestSearchOverlay-previous.log.
+
+Source and licence
+------------------
+GPL-3.0-or-later (SKSE/Plugins/QuestSearchOverlay-LICENSE.txt). Third-party notices:
+SKSE/Plugins/QuestSearchOverlay-THIRD-PARTY.txt.
+Source: on GitHub, SolCitrin/quest-search-and-notification-overlay.
+
+Shout outs
+----------
+The Prisma UI team; alandtse and the CommonLibSSE-NG contributors; the SKSE team and meh321 (Address Library);
+JPSteel2 for TweenMenu Overhaul.
+
+User appreciation
+-----------------
+Thanks to the players whose bug reports and ideas made this mod better:
+- Sasspiria: misc quests tracked from the overlay missing from the compass (fixed in 1.3.2), and J opening the
+  overlay while typing in another mod's window (fixed in 1.3.3).
+- EliasMrDarkness: asked for bigger text (text size setting, added in 1.5.0).
+- Ma7ice: asked for notification boxes over menus (Over menu style, added in 1.5.0).

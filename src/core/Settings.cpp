@@ -10,6 +10,9 @@ namespace QSO::Settings
     {
         Values g_values;
         Values g_fromIni;  // what QuestSearchOverlay.ini alone says (for "Reset")
+        // 1.6.0: the player's file holds Settings-page choices (read from it, or made on the page since). False = the
+        // file, if any, holds only the [Bug report] section, and writing it must not pin the INI's values as choices.
+        bool g_userPageKeys = false;
         std::atomic<bool> g_captureOn{ false };  // mirror of g_values.captureEnabled for the hook's thread
         std::atomic<bool> g_bountyChangeOn{ true };  // 1.3.0: mirror of g_values.bountyChange for the hook's thread
 
@@ -71,7 +74,7 @@ namespace QSO::Settings
             } else if (a_key == "bshowready") {
                 a_v.showReady = a_value != 0;
             } else if (a_key == "itextscale") {
-                a_v.textScale = Clamp(a_value, 100, 200);
+                a_v.textScale = Clamp(a_value, 70, 200);  // 1.6.0: 70 (MENU-STYLE-GUIDE 8.1); was 100
             } else if (a_key == "bfullscreen") {
                 a_v.fullscreen = a_value != 0;
             } else if (a_key == "bboxesovermenus") {
@@ -149,12 +152,14 @@ namespace QSO::Settings
             return true;
         }
 
-        void ReadFile(const std::filesystem::path& a_path, Values& a_v, bool a_pageKeysOnly)
+        // Returns how many Settings-page keys were taken.
+        int ReadFile(const std::filesystem::path& a_path, Values& a_v, bool a_pageKeysOnly)
         {
+            int taken = 0;
             std::ifstream in(a_path);
             if (!in) {
                 logger::info("Settings: {} not found{}.", a_path.string(), a_pageKeysOnly ? "" : ", using defaults");
-                return;
+                return 0;
             }
             std::string line;
             std::string section;
@@ -174,6 +179,12 @@ namespace QSO::Settings
                 }
                 const auto eq = line.find('=');
                 long       value = 0;
+                // 1.6.0: the bug report's one text value (a crash file name), only in the player's file.
+                if (a_pageKeysOnly && eq != std::string::npos && section == "bug report" &&
+                    Lower(Trim(line.substr(0, eq))) == "slastcrashseen") {
+                    a_v.lastCrashSeen = Trim(line.substr(eq + 1));
+                    continue;
+                }
                 if (eq == std::string::npos || !ParseInt(Trim(line.substr(eq + 1)), value)) {
                     logger::warn("Settings: {} line {} ignored ('{}').", a_path.filename().string(), lineNo, line);
                     continue;
@@ -189,9 +200,12 @@ namespace QSO::Settings
                 }
                 if (!ApplyKey(a_v, key, value)) {
                     logger::warn("Settings: unknown key '{}' on line {} of {}.", key, lineNo, a_path.filename().string());
+                } else {
+                    ++taken;
                 }
             }
             logger::info("Settings: read {}.", a_path.string());
+            return taken;
         }
 
         std::filesystem::path UserFile()
@@ -240,20 +254,30 @@ namespace QSO::Settings
                 logger::warn("Settings: no My Games folder; the Settings page choices last until the game closes.");
                 return;
             }
+            std::error_code ec;
+            if (!g_userPageKeys && g_values.lastCrashSeen.empty()) {  // 1.6.0: nothing to keep
+                std::filesystem::remove(path, ec);
+                return;
+            }
             const auto    temp = std::filesystem::path(path).concat(".tmp");
             std::ofstream out(temp, std::ios::trunc);
             if (!out) {
                 logger::error("Settings: cannot write {}.", temp.string());
                 return;
             }
-            out << "; " QSO_DISPLAY_NAME ": your choices from the in-game Settings page (J, gear button).\n"
-                   "; They override Data/SKSE/Plugins/" QSO_FILE_STEM ".ini. Delete this file to go back to the INI.\n"
-                   "[Settings page]\n";
-            for (const auto* k : kPageKeys) {
-                out << k << '=' << ValueOf(g_values, k) << '\n';
+            out << "; " QSO_DISPLAY_NAME ": your choices from the in-game Settings page (J, Settings button).\n"
+                   "; They override Data/SKSE/Plugins/" QSO_FILE_STEM ".ini. Delete this file to go back to the INI.\n";
+            if (g_userPageKeys) {
+                out << "[Settings page]\n";
+                for (const auto* k : kPageKeys) {
+                    out << k << '=' << ValueOf(g_values, k) << '\n';
+                }
+            }
+            // 1.6.0: the crash notice shows once per crash (Settings > Help > Bug report).
+            if (!g_values.lastCrashSeen.empty()) {
+                out << "[Bug report]\nsLastCrashSeen=" << g_values.lastCrashSeen << '\n';
             }
             out.close();
-            std::error_code ec;
             std::filesystem::rename(temp, path, ec);
             if (ec) {
                 logger::error("Settings: cannot replace {} ({}).", path.string(), ec.message());
@@ -280,7 +304,7 @@ namespace QSO::Settings
         ReadFile("Data/SKSE/Plugins/" QSO_FILE_STEM ".ini", g_values, false);
         g_fromIni = g_values;
         if (const auto user = UserFile(); !user.empty() && std::filesystem::exists(user)) {
-            ReadFile(user, g_values, true);
+            g_userPageKeys = ReadFile(user, g_values, true) > 0;
         }
         Mirror();
         LogValues("loaded");
@@ -316,6 +340,7 @@ namespace QSO::Settings
             }
         }
         if (taken) {
+            g_userPageKeys = true;
             const bool wasOn = g_captureOn.load();
             Mirror();
             if (wasOn != g_values.captureEnabled) {
@@ -330,14 +355,25 @@ namespace QSO::Settings
 
     void ResetToIni()
     {
+        const auto crash = g_values.lastCrashSeen;
         g_values = g_fromIni;
+        g_values.lastCrashSeen = crash;  // 1.6.0: not a choice; the crash notice still shows once per crash
+        g_userPageKeys = false;
         Mirror();
-        if (const auto user = UserFile(); !user.empty()) {
-            std::error_code ec;
-            std::filesystem::remove(user, ec);
-        }
+        WriteUserFile();  // removes the file, or keeps only its [Bug report] section
         LogValues("reset to the INI");
     }
+
+    void SetLastCrashSeen(const std::string& a_file)
+    {
+        if (a_file.empty() || a_file == g_values.lastCrashSeen || a_file.find_first_of(";#\r\n") != std::string::npos) {
+            return;
+        }
+        g_values.lastCrashSeen = a_file;
+        WriteUserFile();
+    }
+
+    std::filesystem::path UserFilePath() { return UserFile(); }
 
     std::string PageJson()
     {

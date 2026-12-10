@@ -13,9 +13,14 @@
       <h1 id="title">Quests</h1>
       <span class="head-right">
         <span id="build"></span>
+        <span id="help-hint">Help and bug report: Settings &rsaquo; Help</span>
         <button type="button" class="chip action" id="gear" title="Notification boxes, game notifications, nearby messages and the world map">Settings</button>
       </span>
     </header>
+    <div id="crash-banner" class="crash-banner" role="alert" hidden>
+      <span id="crash-text"></span>
+      <span class="crash-buttons"><button type="button" class="chip action" id="crash-go">Go to Settings</button><button type="button" class="chip" id="crash-dismiss">Dismiss</button></span>
+    </div>
     <label class="search">
       <span class="sr">Search quests</span>
       <input id="search" type="text" autocomplete="off" spellcheck="false" placeholder="Search quests, objectives, places, journal text or mod name">
@@ -59,7 +64,7 @@
       <span class="k-hist"><kbd>↑</kbd><kbd>↓</kbd> scroll</span>
       <span class="k-hist"><kbd>PgUp</kbd><kbd>PgDn</kbd> scroll a page</span>
       <span class="k-hist"><kbd>Home</kbd><kbd>End</kbd> top / bottom</span>
-      <span class="k-key"><kbd>Esc</kbd> close</span>
+      <span class="k-key"><kbd>Esc</kbd> clear the search, then close</span>
       <span class="k-key"><kbd id="jkey">J</kbd> closes outside the search box</span>
       <span class="k-pad"><kbd>D-pad</kbd>/<kbd>LS</kbd> move</span>
       <span class="k-pad"><kbd>A</kbd> track</span>

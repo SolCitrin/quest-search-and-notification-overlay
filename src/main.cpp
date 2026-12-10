@@ -8,6 +8,7 @@
 
 #if QSO_PART_QUESTS
 #    include "Bounty.h"
+#    include "BugReport.h"
 #    include "InputHook.h"
 #    include "Nearby.h"
 #    include "Overlay.h"
@@ -18,6 +19,22 @@
 
 namespace
 {
+    // 1.6.0: keep the previous launch's log (the bug report copies both). rc3 (VTL test C4): it must run before
+    // anything opens the log: CommonLibSSE's SKSE::Init opened (and so emptied) it with its own logger, so the copy held
+    // only that logger's first line. Now this runs first and SKSE::Init gets log = false (SetupLog owns the file).
+    void KeepPreviousLog()
+    {
+        const auto dir = logger::log_directory();
+        if (!dir) {
+            return;
+        }
+        const auto      path = *dir / QSO_FILE_STEM ".log";
+        std::error_code ec;
+        if (std::filesystem::exists(path, ec)) {
+            std::filesystem::copy_file(path, *dir / QSO_FILE_STEM "-previous.log", std::filesystem::copy_options::overwrite_existing, ec);
+        }
+    }
+
     void SetupLog()
     {
         auto dir = logger::log_directory();
@@ -83,6 +100,7 @@ namespace
             QSO::Overlay::Initialize();
             QSO::Nearby::Install();
             QSO::Bounty::Install();  // 1.3.0: before the capture hook, which asks it about the game's bounty lines
+            QSO::BugReport::DataLoaded();  // 1.6.0: the newest crash file, checked once for the crash notice
 #endif
             // Hook here, not at plugin load: by now every plugin has done its load-time patching, so the byte check
             // sees the call site as the game will run it, and a site someone else already took makes us fall back.
@@ -99,7 +117,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version = REL::Version{ 1, 5, 0, 0 },
+    .Version = REL::Version{ 1, 6, 0, 0 },
     .Name = QSO_PLUGIN_NAME ""sv,
     .Author = "SolCitrin"sv,
     .StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -107,6 +125,7 @@ SKSEPluginInfo(
 
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
+    KeepPreviousLog();  // rc3: before any logger opens QuestSearchOverlay.log
     // Only Skyrim 1.6 and later (Anniversary Edition builds, including 1.7) are supported. Older runtimes (SE 1.5.x)
     // and Skyrim VR are refused here, before anything reads game memory or the Address Library. The runtime version
     // comes from SKSE itself; the log folder lookup does not touch the game either.
@@ -118,13 +137,14 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
         return false;
     }
 
-    SKSE::Init(a_skse);
+    SKSE::Init(a_skse, { .log = false });  // rc3: SetupLog owns the log file (CommonLibSSE's own logger emptied it first)
     SetupLog();
     logger::info("{} {} loading (game {}; parts: {}).", QSO_DISPLAY_NAME, QSO_VERSION_STRING, REL::Module::get().version().string(),
         QSO_PART_QUESTS ? "core + quests + capture" : "core + capture");
 
     QSO::Settings::Load();
 #if QSO_PART_QUESTS
+    QSO::BugReport::SetSkseVersion(a_skse->SKSEVersion());  // 1.6.0: for the bug report's summary.txt
     QSO::Pins::Install();  // 0.13.0: pinned quests in the co-save (callbacks must be set during plugin load)
 #endif
     if (QSO::Settings::Get().captureEnabled) {

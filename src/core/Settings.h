@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 
 namespace QSO::Settings
@@ -18,7 +19,7 @@ namespace QSO::Settings
         int           maxObjectives = 3;  // current objectives shown under each quest (1..10)
         bool          groupHeadings = true;  // 0.13.0: the list is grouped under quest-type headings (Main, Daedric, ...)
         bool          showReady = true;      // 1.4.0 bShowReady: READY tag + Ready tab ("Ready to turn in")
-        int           textScale = 100;       // 1.5.0 iTextScale: the J overlay's text size in percent, 100..200 (boxes: iBoxScale)
+        int           textScale = 100;       // 1.5.0 iTextScale: the J overlay's text size in percent, 70..200 (1.6.0: was 100..200; boxes: iBoxScale)
         bool          fullscreen = false;    // 1.5.0 bFullscreen: the J overlay fills the whole screen
         // Nearby quests (0.10.0)
         bool          notifyArrive = true;   // "2 quests here in Riften" when you enter a town / dungeon with work there
@@ -53,6 +54,9 @@ namespace QSO::Settings
         bool          bountyArrive = true;     // bNotifyBountyArrive: "Wanted - The Rift: Bounty 50 gold" in a town of that hold
         bool          bountyChange = true;     // bNotifyBountyChange: a box when a bounty changes (2 s after the last change)
         int           bountyLogMinutes = 0;    // iBountyCostLogMinutes (INI only, 0 = off): poll timing line every N minutes
+        // Bug report (1.6.0, section [Bug report] of the player's file only): the newest Crash Logger file already checked
+        // for the crash notice, so the notice shows once per crash.
+        std::string   lastCrashSeen;
     };
 
     // Reads Data/SKSE/Plugins/QuestSearchOverlay.ini (QSO_FILE_STEM.ini) (missing file or keys = defaults), then the player's own choices
@@ -72,4 +76,11 @@ namespace QSO::Settings
     void ResetToIni();
     // The keys the Settings page can change, as a JSON object for the page.
     std::string PageJson();
+
+    // 1.6.0 bug report: remembers the newest crash file already checked (sLastCrashSeen in [Bug report] of the player's
+    // file). Writes only that section when the player never changed a setting on the page (the INI keeps ruling then).
+    // Main thread.
+    void SetLastCrashSeen(const std::string& a_file);
+    // The path of the player's settings file (QuestSearchOverlay_Settings.ini in My Games/.../SKSE), empty if unknown.
+    std::filesystem::path UserFilePath();
 }

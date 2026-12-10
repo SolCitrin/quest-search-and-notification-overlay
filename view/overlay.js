@@ -1,39 +1,3 @@
-// Quest Search and Notification Overlay view: the J panel (0.10.0: list, search, filters, tracking, detail pane, sort, NEW badges, untrack all,
-// show on map, objective locations, nearby quests).
-// C++ -> JS: window.qsoOpened(json), window.qsoRefresh(listJson), window.qsoClosed(), window.qsoNotice(text)
-//            0.11.0: window.qsoToast(json), window.qsoToastPause('1' | '0'), window.qsoSettings(json)
-// 0.13.0: qsoOpened json has "pins":["0001A2B3",...] (pinned quest FormIDs, from the save's co-save) and
-//   settings.bGroupHeadings; the page sends 'pin:<formID hex>:<1|0>'.
-// 0.14.0: qsoOpened json has "hidden":[...] too; the page sends 'hide:<formID hex>:<1|0>'. Tabs down the left: Pinned,
-//   Nearby and Hidden are single views (`single`), Main / Side / Misc / Completed combine (`filters`).
-// 0.15.0: each quest has "notes":[{"book":"000BA9C","name":"Missive: ...","text":"plain text"}] (running quests only,
-//   notes the player carries or has read). Shown folded under the description; the open state is page-only.
-// 0.16.0: the notification boxes moved to boxes.js (one stack with the game's own lines); this file tells it when the
-//   panel opens / closes (window.qsoBoxesPanel). qsoOpened json has "captureHooked":true|false (the game-notification
-//   hook went in at startup) and settings.bCaptureEnabled / iLineSeconds (Settings page "Game notifications").
-// 0.16.1: qsoOpened json has "b612":true|false (B612 NotificationManager installed; the Settings page mentions it only then).
-// 0.17.0: the Notifications tab (single view 'history') sends 'history'; the plugin answers window.qsoHistory(json):
-//   {"cap":300,"total":N,"entries":[{"n","real":"20:14:05","game":"8:14 PM, 17 Last Seed","kind":"quest"|"game","how",
-//   "folded", quest fields or "text"}]} newest first. Settings key iMinBoxSeconds (Min time on screen, 1-30).
-// 1.4.0: each quest has "oldRun" (an earlier, finished run of a quest that restarts: never pinned or hidden, filed
-//   with Completed), "ready" and "readyWhy" (Ready to turn in; only while settings.bShowReady is on). Single view
-//   'ready' (the Ready tab); the page sends 'refresh' after switching bShowReady on.
-// JS -> C++: window.qsoCommand('close' | 'track:<formID hex>:<1|0>' | 'untrackall' |
-//            'map:<formID hex>:<instance>:<objective index>' |
-//            0.11.0: 'toasts:idle:<newest box id>' | 'settings:<key>=<n>;<key>=<n>' | 'settings:reset' | 'toasttest')
-// qsoToast json: {"id":3,"pos":1,"secs":8,"scale":100,"max":5,"kind":"arrive|leave|near|updated","head":"Here in Whiterun",
-//   "quest":"Hunt and Gather","line":"Bring venison to Anoriath","where":"The Drunken Huntsman","more":0,"key":"J"}
-// qsoOpened json also has "settings":{"bOpenOnMap":1,"bNotifyArrive":1,...,"iMaxBoxes":5} (the Settings page keys, see Settings.cpp).
-// qsoOpened json: {"build":"0.7.0","loadId":1,"journalKey":36,
-//   "options":{"showCompleted":false,"rememberSearch":false,"maxObjectives":3},"list":{"valid":true,"problem":"","quests":[
-//   {"id":"0001A2B3","inst":0,"type":1,"typeName":"Main","name":"...","plugin":"Skyrim.esm","desc":"journal text","tracked":true,"completed":false,
-//    "failed":false,"objectives":[{"state":1,"index":10,"map":true,"loc":"0001A2B3","place":"Dragonsreach",
-//    "town":"Whiterun","hold":"Whiterun Hold","area":"00018A56","holdId":"00016772","text":"..."}]}],
-//   "here":{"area":"00018A56","hold":"00016772","placed":true,"radius":300,"areaName":"Whiterun","holdName":"Whiterun Hold"}}}
-//   (area = town/city, else the dungeon or site under the hold; "00000000" = none)
-//   0.10.4: each objective also has "dist": metres from the player, both taken outdoors (-1 = unknown); "radius" is
-//   iNearbyRadius. Nearby = in the town you are in (HERE) or within the radius (NEAR).
-//   (objective state 1 shown, 3 completed, 5 failed; map = the game has a map target for it, like the journal's button)
 (function () {
   'use strict';
   var panel = document.getElementById('panel');
@@ -50,6 +14,8 @@
   var untrackButton = document.getElementById('untrackall');
   var nearbyButton = document.getElementById('nearby');
   var readyButton = document.getElementById('ready');
+  var crashBanner = document.getElementById('crash-banner');  // 1.6.0: "A recent crash involved QSNO" (rc3: until dismissed)
+  var crashText = document.getElementById('crash-text');
   var here = { area: '', hold: '', placed: false, radius: 300, areaName: '', holdName: '' };  // where the player is, from the plugin
   // 0.14.0: '' = the combined tabs (Main / Side / Misc / Completed), else one single view: 'pinned', 'nearby' or 'hidden'.
   var single = '';
@@ -914,6 +880,10 @@
     build.textContent = 'Quest Search and Notification Overlay' + (data.build ? ' · build ' + data.build : '');
     captureHooked = !!data.captureHooked;
     b612Present = !!data.b612;
+    buildVersion = String(data.build || '');
+    if (data.report) { reportInfo = data.report; reportBusy = !!data.report.busy; }  // 1.6.0
+    if (data.crashNotice) crashText.textContent = String(data.crashNotice);
+    crashBanner.hidden = !data.crashNotice;  // rc3: sent at every opening until Dismiss / Go to Settings
     var o = data.options || {};
     options.showCompleted = !!o.showCompleted;
     options.rememberSearch = !!o.rememberSearch;
@@ -1094,7 +1064,7 @@
   }
 
   // Same as the vanilla journal's "Show on Map": the plugin closes the overlay and opens the map at the target.
-  function showOnMap(quest, index) {
+  function showOnMap(quest, index, ctlId) {
     if (!quest) return;
     var objective = null;
     quest.objectives.forEach(function (o) { if (o.map && (index === undefined || o.index === index)) objective = objective || o; });
@@ -1131,12 +1101,14 @@
     if (node && node.getAttribute && node.getAttribute('data-pin') !== null) { togglePin(focusedQuest()); return; }
     if (node && node.getAttribute && node.getAttribute('data-hide') !== null) { toggleHide(focusedQuest()); return; }
     if (!node || !node.getAttribute || node.getAttribute('data-map') === null) return;
-    showOnMap(focusedQuest(), Number(node.getAttribute('data-map')));
+    showOnMap(focusedQuest(), Number(node.getAttribute('data-map')),
+      node.classList.contains('d-mapbutton') ? 'detail-show-on-map' : 'detail-objective-map');
   });
 
   window.qsoNotice = function (text) { showToast(String(text || ''), 'warn'); };
 
-  function toggleTrack(quest) {
+  function toggleTrack(quest, trackCtl) {
+    trackCtl = trackCtl || 'quest-row';
     if (quest.done && !quest.tracked) {  // a finished quest that is somehow still tracked can still be untracked
       showToast(quest.status + ' quests cannot be tracked.', 'warn');
       return;
@@ -1239,12 +1211,24 @@
     if (panel.hidden) return;
     if (settingsOpen) {
       if (themeListOpen) closeThemeList(false);
+      else if (resetAsk) answerReset(false);  // 1.6.0: the Reset question closes first
       else { showSettings(false); if (padMode) paintPadFocus(); else search.focus(); }
       return;
     }
-    send('close');
+    // 1.6.0 (MENU-STYLE-GUIDE 3.2): in the search box, Esc clears the text first; the next Esc closes.
+    if (document.activeElement === search && search.value) { clearSearch(); return; }
+    send('close:esc');  // rc4: the reason (why the overlay closed) goes with the close
   }
-  window.qsoEsc = onEsc;
+  window.qsoEsc = function () {
+    var before = lastEsc;
+    onEsc();
+  };
+
+  function clearSearch() {
+    search.value = '';
+    selKey = '';
+    render(true);
+  }
 
   document.addEventListener('keydown', function (event) {
     if (panel.hidden) return;
@@ -1255,7 +1239,7 @@
         onEsc();
         return;
       }
-      if (isJournalKey(event)) { event.preventDefault(); send('close'); return; }  // an open list's preview is dropped
+      if (isJournalKey(event)) { event.preventDefault(); send('close:key'); return; }  // an open list's preview is dropped
       // 1.2.0: the arrow keys move the same ring as the D-pad, Enter = A; PgUp / PgDn / Home / End as LT / RT.
       var sa = { 37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'accept', 33: 'pageUp', 34: 'pageDown', 36: 'home', 35: 'end' }[sk] ||
         { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', Enter: 'accept', PageUp: 'pageUp',
@@ -1285,19 +1269,19 @@
         event.preventDefault();
         search.blur();
         keyNav = true;
-        enterZone('gear', 0);
+        enterZone(shown(crashBanner) ? 'banner' : 'gear', 0);  // 1.6.0: the crash notice sits between them
       } else if (event.key === 'ArrowDown' || event.key === 'Tab' || k === 40 || k === 9) {
         event.preventDefault();
         leaveBox();
       } else if (event.key === 'Enter' || k === 13) {
         event.preventDefault();  // Enter in the box tracks the top result
-        if (visible.length) { selKey = keyOf(visible[0]); toggleTrack(visible[0]); }
+        if (visible.length) { selKey = keyOf(visible[0]); toggleTrack(visible[0], 'search'); }
       }
       return;
     }
     if (isJournalKey(event)) {
       event.preventDefault();
-      send('close');
+      send('close:key');
       return;
     }
     // 1.1.1: the arrow keys move the ring like the D-pad (left: tabs, right: details, up from the top: Untrack all,
@@ -1370,7 +1354,7 @@
   var POSITIONS = ['Top left', 'Top right', 'Middle left', 'Middle right', 'Bottom left', 'Bottom right'];
   var STEPS = {
     iBoxScale: { min: 50, max: 200, step: 10, unit: ' %' },
-    iTextScale: { min: 100, max: 200, step: 10, unit: ' %' },  // 1.5.0
+    iTextScale: { min: 70, max: 200, step: 10, unit: ' %' },  // 1.5.0; 1.6.0: from 70
     iBoxSeconds: { min: 1, max: 60, step: 1, unit: ' s' },
     iLineSeconds: { min: 1, max: 60, step: 1, unit: ' s' },
     iBountySeconds: { min: 1, max: 60, step: 1, unit: ' s' },  // 1.5.0 R2
@@ -1423,20 +1407,20 @@
     var c = STEPS[key];
     var v = sv(key, fallback);
     var box = textEl('span', 's-step', '');
-    box.appendChild(button('−', 'action', function () { setSetting(key, Math.max(c.min, v - c.step)); }));
+    box.appendChild(ctl(button('−', 'action', function () { setSetting(key, Math.max(c.min, v - c.step)); }), KEY_CTL[key] + '-minus'));
     box.appendChild(textEl('span', 's-value', (key === 'iNearbyCooldown' && v === 0 ? 'off' : v + c.unit)));
-    box.appendChild(button('+', 'action', function () { setSetting(key, Math.min(c.max, v + c.step)); }));
+    box.appendChild(ctl(button('+', 'action', function () { setSetting(key, Math.min(c.max, v + c.step)); }), KEY_CTL[key] + '-plus'));
     return box;
   }
 
   // 1.5.0 R2: a timer that Group timers overrides: greyed out, showing the time that applies; clicks do nothing.
-  function greyStepper(key, fallback) {
+  function greyStepper(key, fallback, id) {  // rc4: id = the row's own control id (key is the timer it shows)
     var c = STEPS[key];
     var box = textEl('span', 's-step', '');
     var why = 'Group timers is on: "Each quest box stays" sets this';
-    box.appendChild(button('−', 'action off-limits', function () {}, why));
+    box.appendChild(ctl(button('−', 'action off-limits', function () {}, why), id + '-minus'));
     box.appendChild(textEl('span', 's-value s-grey', sv(key, fallback) + c.unit));
-    box.appendChild(button('+', 'action off-limits', function () {}, why));
+    box.appendChild(ctl(button('+', 'action off-limits', function () {}, why), id + '-plus'));
     return box;
   }
 
@@ -1450,8 +1434,24 @@
 
   function toggle(key, label, title, fallback) {
     var on = sv(key, fallback === undefined ? 1 : fallback) !== 0;
-    return button(label, on ? 'on' : '', function () { setSetting(key, on ? 0 : 1); }, title);
+    return ctl(button(label, on ? 'on' : '', function () { setSetting(key, on ? 0 : 1); }, title), KEY_CTL[key]);
   }
+
+  // rc4: every ring stop carries a stable control id (data-ctl, from the pilot's manual section 2). Ids never
+  // follow the display text. A settings key's toggle or stepper uses the id here (a stepper adds -minus / -plus).
+  var KEY_CTL = {
+    iTextScale: 'text-size', bFullscreen: 'full-screen', bGroupHeadings: 'group-headings', bShowReady: 'show-ready',
+    bOpenOnMap: 'open-on-map', iBoxScale: 'box-size', iMaxBoxes: 'max-boxes', bGroupTimers: 'group-timers',
+    iBoxSeconds: 'quest-box-secs', iLineSeconds: 'game-line-secs', iBountySeconds: 'bounty-secs', iMinBoxSeconds: 'min-secs',
+    bLongNoteTime: 'long-notes', bMergeSame: 'merge-same', bCaptureEnabled: 'game-notifications',
+    bNotifyArrive: 'notify-arrive', bNotifyLeave: 'notify-leave', bNotifyNearby: 'notify-nearby',
+    bNotifyUpdates: 'notify-updates', bNearbyIncludeMisc: 'nearby-misc', iNearbyRadius: 'nearby-radius',
+    iNearbyCooldown: 'town-cooldown', bNotifyBountyArrive: 'bounty-arrive', bNotifyBountyChange: 'bounty-change'
+  };
+  var POS_CTL = ['pos-top-left', 'pos-top-right', 'pos-middle-left', 'pos-middle-right', 'pos-bottom-left', 'pos-bottom-right'];
+  var STAB_CTL = ['stab-display', 'stab-quest-list', 'stab-boxes', 'stab-messages', 'stab-help'];
+  var STAB_ID = ['display', 'quest-list', 'boxes', 'messages', 'help'];
+  function ctl(el, id) { if (id) el.setAttribute('data-ctl', id); return el; }
 
   // 1.5.0: the Settings page has tabs along the top (user sketch design/settings-tabs-sketch-2026-12-04.png): the
   // selected tab joins the panel below like a folder tab. One entry per tab, a name and the function that fills its
@@ -1461,8 +1461,16 @@
     { name: 'Display', title: 'Colours, text size, full screen', fill: fillDisplay },
     { name: 'Quest list', title: 'Headings, Ready to turn in, the Journal key on the map', fill: fillQuestList },
     { name: 'Boxes', title: 'Where and how long boxes show, group timers, over menu style, merging repeats, game notifications', fill: fillBoxes },
-    { name: 'Messages', title: 'Which town, nearby and bounty messages you get', fill: fillMessages }
+    { name: 'Messages', title: 'Which town, nearby and bounty messages you get', fill: fillMessages },
+    { name: 'Help', title: 'Bug report, where QSNO keeps its files, version', fill: fillHelp }  // 1.6.0
   ];
+  var HELP_TAB = 4;
+  // 1.6.0 bug report (MENU-STYLE-GUIDE section 16, as in NPC Builder): paths from the plugin, the yellow status line.
+  var reportInfo = null;
+  var reportBusy = false;
+  var reportText = '';
+  var buildVersion = '';
+  var resetAsk = false;  // 1.6.0: "Reset to the INI" asks first (checklist item 10)
   var settingsTab = 0;
   var settingsPage = null;  // the page of the selected tab (it scrolls; the tabs, buttons and key reminders stay)
 
@@ -1477,6 +1485,7 @@
     var n = SETTINGS_TABS.length;
     settingsTab = ((i % n) + n) % n;
     if (themeListOpen) closeThemeList(false);
+    resetAsk = false;
     if (!keepRing) { padRow = 0; padCol = settingsTab; }
     renderSettings();
     if (settingsPage) settingsPage.scrollTop = 0;
@@ -1486,7 +1495,7 @@
     settingsPage.appendChild(buildLookGroup());  // 1.2.0
     var size = group('Size');
     size.appendChild(row('Text size', stepper('iTextScale', 100),
-      'The whole quest overlay grows together. With big text the tab column scrolls on its own. The notification boxes have their own size (Boxes tab).'));
+      'The whole quest overlay grows or shrinks together. With big text the tab column scrolls on its own. The notification boxes have their own size (Boxes tab).'));
     var full = textEl('span', 's-chips', '');
     full.appendChild(toggle('bFullscreen', 'Fill the whole screen', 'The quest overlay covers the screen edge to edge instead of a centred panel', 0));
     size.appendChild(row('Full screen', full, sv('bFullscreen', 0) !== 0 ? 'On: the overlay fills the screen.' : 'Off: a centred panel.'));
@@ -1520,19 +1529,19 @@
     var style = textEl('span', 's-chips', '');
     if (captureOn) {
       var why = 'Game notifications are on: quest messages always use boxes';
-      style.appendChild(button('Quest boxes', 'on off-limits', function () {}, why));
-      style.appendChild(button("The game's own text (top left)", 'off-limits', function () {}, why));
+      style.appendChild(ctl(button('Quest boxes', 'on off-limits', function () {}, why), 'box-style-boxes'));
+      style.appendChild(ctl(button("The game's own text (top left)", 'off-limits', function () {}, why), 'box-style-game'));
       look.appendChild(row('Style', style, 'Greyed out: game notifications are on (below), so quest messages always use boxes.'));
     } else {
-      style.appendChild(button('Quest boxes', boxesOn ? 'on' : '', function () { setSetting('iBoxStyle', 1); }));
-      style.appendChild(button("The game's own text (top left)", boxesOn ? '' : 'on', function () { setSetting('iBoxStyle', 0); }));
+      style.appendChild(ctl(button('Quest boxes', boxesOn ? 'on' : '', function () { setSetting('iBoxStyle', 1); }), 'box-style-boxes'));
+      style.appendChild(ctl(button("The game's own text (top left)", boxesOn ? '' : 'on', function () { setSetting('iBoxStyle', 0); }), 'box-style-game'));
       look.appendChild(row('Style', style));
     }
     var screen = textEl('div', 's-screen', '');
     screen.appendChild(textEl('span', 's-mid', 'screen'));
     var pos = sv('iBoxPosition', 1);
     POSITIONS.forEach(function (name, i) {
-      screen.appendChild(button(name, 'p' + i + (i === pos ? ' on' : ''), function () { setSetting('iBoxPosition', i); }));
+      screen.appendChild(ctl(button(name, 'p' + i + (i === pos ? ' on' : ''), function () { setSetting('iBoxPosition', i); }), POS_CTL[i]));
     });
     look.appendChild(row('Position', screen, boxesOn ? 'Boxes slide in from that side and read oldest to newest, top to bottom. Game notifications use the same spot.' : 'Only for the boxes.'));
     look.appendChild(row('Size', stepper('iBoxScale', 100), 'The boxes only; the quest overlay\'s text size is on the Display tab.'));
@@ -1549,11 +1558,11 @@
     times.appendChild(row('Each quest box stays', stepper('iBoxSeconds', 8), grouped ?
       'Every box: quest boxes, game lines and bounty boxes. Its clock runs only while it is on screen.' :
       'Arriving, leaving, nearby and quest updates. Its clock runs only while it is on screen.'));
-    times.appendChild(row('Each game line stays', grouped ? greyStepper('iBoxSeconds', 8) : stepper('iLineSeconds', 6),
+    times.appendChild(row('Each game line stays', grouped ? greyStepper('iBoxSeconds', 8, 'game-line-secs') : stepper('iLineSeconds', 6),
       grouped ? 'Greyed out: Group timers is on.' :
       "The game's own lines (items added, saving, other mods' messages)." +
       (b612Present ? " Lines that B612 handles (the Feeding Perk) stay the game's own text." : '')));
-    times.appendChild(row('Each bounty box stays', grouped ? greyStepper('iBoxSeconds', 8) : stepper('iBountySeconds', 8),
+    times.appendChild(row('Each bounty box stays', grouped ? greyStepper('iBoxSeconds', 8, 'bounty-secs') : stepper('iBountySeconds', 8),
       grouped ? 'Greyed out: Group timers is on.' : 'Bounty changes and "Wanted" on arrival.'));
     times.appendChild(row('Min time on screen', stepper('iMinBoxSeconds', 3), 'How long a box stays before a waiting one may push it off.' +
       (sv('bLongNoteTime', 1) !== 0 ? ' Long boxes get a little more by themselves (at most 30 s).' : '') + ' Missed one? The Notifications tab lists them all.'));
@@ -1569,7 +1578,7 @@
     var style3 = Math.max(1, Math.min(3, sv('iOverMenuStyle', 1)));
     var overChips = textEl('span', 's-chips s-nums', '');
     [1, 2, 3].forEach(function (n) {
-      overChips.appendChild(button('#' + n, 's-num' + (n === style3 ? ' on' : ''), function () { setSetting('iOverMenuStyle', n); }, OVER_TITLES[n]));
+      overChips.appendChild(ctl(button('#' + n, 's-num' + (n === style3 ? ' on' : ''), function () { setSetting('iOverMenuStyle', n); }, OVER_TITLES[n]), 'over-menu-' + n));
     });
     when.appendChild(row('Over menu style', overChips, OVER_TIPS[style3]));
     var mergeChips = textEl('span', 's-chips', '');
@@ -1614,6 +1623,94 @@
       'Bounty changes off: your bounty is not checked at all.'));
   }
 
+  // 1.6.0: Settings > Help. The bug report box first (explanation, privacy, the window note, the four buttons, the
+  // yellow status line, where to send it), then where the files are, then the version.
+  function para(text, cls) { return textEl('p', 's-text' + (cls ? ' ' + cls : ''), text); }
+  function pathOf(key) { return reportInfo && reportInfo[key] ? String(reportInfo[key]) : '(shown in the game)'; }
+  function fillHelp() {
+    var bug = group('Bug report');
+    bug.appendChild(para('Something went wrong with QSNO, or the game crashed? Create bug report copies everything needed to look into it ' +
+      'into a new dated folder: QSNO\'s own log of this and the previous game launch, the three newest Crash Logger files and a ' +
+      'summary.txt (the versions of QSNO, Skyrim, SKSE and Prisma UI, your QSNO settings, and whether QSNO is in each crash\'s call ' +
+      'stack). It also packs them into one .zip and shows it in Windows Explorer: that one file is all you need to send.'));
+    bug.appendChild(para('Privacy: the files hold Windows paths; your Windows user name in them is replaced by <user>. Crash logs also ' +
+      'list every loaded mod and DLL and your PC\'s CPU, GPU and memory. No save files and no other mods\' logs are collected.', 's-caution'));
+    bug.appendChild(para('Heads up: Create bug report, Report on GitHub and the two Open folder buttons open a window outside the game ' +
+      '(Windows Explorer or your web browser), and Windows may switch you to it. To get back, click the game or press Alt+Tab.', 's-caution'));
+    var buttons = textEl('div', 's-chips s-report', '');
+    var create = button('Create bug report', 'action', function () {
+      if (reportBusy) return;
+      reportBusy = true;
+      create.disabled = true;
+      setReportText('Writing the bug report\u2026');
+      armClickGuard();
+      send('bugreport');
+    }, 'Copies the logs and crash files into a dated folder and one .zip, then shows the .zip in Windows Explorer');
+    create.id = 's-report-create';
+    ctl(create, 'bug-report-create');
+    create.disabled = reportBusy;
+    buttons.appendChild(create);
+    buttons.appendChild(ctl(button('Report on GitHub', 'action', function () { armClickGuard(); send('openfolder:github'); },
+      'Opens a new issue on QSNO\'s GitHub page in your web browser'), 'bug-report-github'));
+    buttons.appendChild(ctl(button('Open reports folder', '', function () { armClickGuard(); send('openfolder:reports'); }, 'Opens the QSNO Reports folder in Windows Explorer'), 'open-reports-folder'));
+    buttons.appendChild(ctl(button('Open log folder', '', function () { armClickGuard(); send('openfolder:logs'); }, 'Opens the folder with QSNO\'s log and the Crash Logger files'), 'open-log-folder'));
+    bug.appendChild(buttons);
+    var st = para(reportText, 's-caution s-status');
+    st.id = 's-report-status';
+    st.setAttribute('role', 'status');
+    bug.appendChild(st);
+    bug.appendChild(para('Where to send it: Report on GitHub opens a new issue on QSNO\'s GitHub page; drag the .zip into it. No GitHub ' +
+      'account? Post on the bug / issue tab of the site you downloaded QSNO from, with a link to the .zip (Google Drive, Dropbox).', 's-hint'));
+
+    var where = group('Where QSNO keeps its files');
+    var ul = textEl('ul', 's-paths', '');
+    [['QSNO\'s log (starts fresh at every game launch): ', 'log'], ['The previous launch\'s log: ', 'previousLog'],
+      ['Crash Logger files (crash-<date>.log): ', 'crashes'], ['Bug reports: ', 'reports'], ['Your Settings page choices: ', 'settings']].forEach(function (p) {
+      var li = textEl('li', '', p[0]);
+      li.appendChild(textEl('span', 's-path', pathOf(p[1])));
+      ul.appendChild(li);
+    });
+    where.appendChild(ul);
+
+    var about = group('About');
+    about.appendChild(para('Quest Search and Notification Overlay (QSNO)' + (buildVersion ? ', version ' + buildVersion : '') +
+      '. Settings apply to every save and every character.'));
+  }
+
+  function setReportText(text) {
+    reportText = text;
+    var st = document.getElementById('s-report-status');
+    if (st) st.textContent = text;
+  }
+
+  window.qsoReport = function (json) {
+    var r = {};
+    try { r = JSON.parse(json || '{}'); } catch (e) { return; }
+    reportBusy = !!r.busy;
+    setReportText(String(r.text || ''));
+    var b = document.getElementById('s-report-create');
+    if (b) b.disabled = reportBusy;
+  };
+
+  // 1.6.0 Reset to the INI asks first, the safe answer ringed (MENU-STYLE-GUIDE 10.6).
+  function askReset() {
+    resetAsk = true;
+    renderSettings();
+    var rows = padRows();
+    padRow = rows.length - 1;
+    padCol = 0;  // "No, keep them"
+    paintPadFocus();
+  }
+  function answerReset(yes) {
+    resetAsk = false;
+    if (yes) send('settings:reset');
+    renderSettings();
+    var rows = padRows();
+    padRow = rows.length - 1;
+    padCol = 1;  // back on Reset to the INI
+    paintPadFocus();
+  }
+
   function keyHint(cls, keys, text) {
     var s = textEl('span', cls, '');
     keys.forEach(function (k) { s.appendChild(textEl('kbd', '', k)); });
@@ -1629,7 +1726,7 @@
     var bar = textEl('div', 's-tabbar', '');
     bar.setAttribute('role', 'tablist');
     SETTINGS_TABS.forEach(function (t, i) {
-      var b = button(t.name, 's-tab' + (i === settingsTab ? ' on' : ''), function () { setSettingsTab(i); }, t.title);
+      var b = ctl(button(t.name, 's-tab' + (i === settingsTab ? ' on' : ''), function () { setSettingsTab(i); }, t.title), STAB_CTL[i]);
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', i === settingsTab ? 'true' : 'false');
       bar.appendChild(b);
@@ -1643,11 +1740,17 @@
     if (settingsPage.querySelector('.s-theme')) paintPicker();
 
     var actions = textEl('div', 's-actions', '');
-    actions.appendChild(button('Show test notifications', 'action', function () { send('toasttest'); },
-      'Closes this and shows three sample boxes in the game, as they will look'));
-    actions.appendChild(button('Reset to the INI', 'action', function () { send('settings:reset'); },
-      'Forget the choices made here and use QuestSearchOverlay.ini again (game notifications go back to off unless the INI says on)'));
-    actions.appendChild(button('Back to quests', 'action', function () { showSettings(false); search.focus(); }));
+    if (resetAsk) {  // 1.6.0
+      actions.appendChild(ctl(button('No, keep them', 'action', function () { answerReset(false); }), 'no-keep'));
+      actions.appendChild(ctl(button('Yes, reset', 's-danger', function () { answerReset(true); }), 'yes-reset'));
+      actions.appendChild(textEl('span', 's-confirm', 'Forget every choice made on these pages and use QuestSearchOverlay.ini again? There is no undo.'));
+    } else {
+      actions.appendChild(ctl(button('Show test notifications', 'action', function () { send('toasttest'); },
+        'Closes this and shows three sample boxes in the game, as they will look'), 'test-notifications'));
+      actions.appendChild(ctl(button('Reset to the INI', 'action', askReset,
+        'Forget the choices made here and use QuestSearchOverlay.ini again (asks first)'), 'reset-ini'));
+      actions.appendChild(ctl(button('Back to quests', 'action', function () { showSettings(false); search.focus(); }), 'back-to-quests'));
+    }
     var saved = textEl('span', '', '');
     saved.id = 's-saved';
     actions.appendChild(saved);
@@ -1693,6 +1796,7 @@
   function showSettings(on) {
     if (!on && settingsOpen) {  // 1.2.0: an open preset list goes back to the preset from before; a flick is saved now
       if (themeListOpen) closeThemeList(false);
+      resetAsk = false;
       flushThemeSave();
     }
     if (on && !settingsOpen) { padRow = 0; padCol = settingsTab; }  // 1.5.0: the ring starts on the selected tab
@@ -1734,9 +1838,11 @@
   // Text size). 100% = the old clamp(15px, 0.94vw, 30px). bFullscreen: the panel fills the screen. The notification
   // boxes keep their own size (boxes.js sizes them from the screen and iBoxScale, not from the root).
   function applyDisplay() {
-    var scale = Math.max(100, Math.min(200, sv('iTextScale', 100)));
+    var scale = Math.max(70, Math.min(200, sv('iTextScale', 100)));  // 1.6.0: from 70 (MENU-STYLE-GUIDE 8.1)
     var base = typeof window.qsoBasePx === 'function' ? window.qsoBasePx() : 18;
     document.documentElement.style.fontSize = (base * scale / 100).toFixed(2) + 'px';
+    // 1.6.0: below 100% only the text shrinks; the panel keeps its 100% size (74rem at 100%), no empty margins.
+    panel.style.minWidth = scale < 100 ? Math.round(Math.min(base * 74, window.innerWidth * 0.94)) + 'px' : '';
     panel.classList.toggle('full', sv('bFullscreen', 0) !== 0);
     panel.classList.toggle('big-text', scale >= 150);
   }
@@ -1789,6 +1895,7 @@
     r.appendChild(textEl('span', 's-label', 'Colours'));
     var box = textEl('div', 's-theme', '');
     box.id = 's-theme';
+    box.setAttribute('data-ctl', 'colours-picker');  // rc4: one ring stop (its three buttons count as it)
     var prev = textEl('button', 's-th-step', '\u2039');
     prev.type = 'button'; prev.title = 'Previous preset';
     var name = textEl('button', 's-th-name', '');
@@ -1948,6 +2055,63 @@
     closeThemeList(true);
   }, true);
 
+  // 1.6.0 crash notice: Go to Settings opens Settings on the Help tab (the bug report); Dismiss hides it. rc3 (VTL B20):
+  // the plugin sends the notice at every opening until one of the two is pressed (mouse, keys or pad: the ring presses
+  // the button with click()), then 'crashseen' marks that crash as seen for good.
+  function hideCrashBanner() {
+    if (!crashBanner.hidden) send('crashseen');
+    crashBanner.hidden = true;
+    if (padZone === 'banner') { padZone = 'search'; padAt = 0; }
+    paintPadFocus();
+  }
+  Array.prototype.forEach.call(crashBanner.querySelectorAll('button'), function (b) {
+    b.addEventListener('mousedown', function (event) { event.preventDefault(); });
+  });
+  document.getElementById('crash-dismiss').addEventListener('click', hideCrashBanner);
+  document.getElementById('crash-go').addEventListener('click', function () {
+    hideCrashBanner();
+    settingsTab = HELP_TAB;
+    showSettings(true);
+    if (settingsPage) settingsPage.scrollTop = 0;
+    paintPadFocus();
+  });
+
+  // rc3 click-back guard (VTL B8/B11): the click that brings the game back to the front also reaches the page and
+  // pressed the button under the cursor again (another report, another window, again and again). So: after Create bug
+  // report, Report on GitHub or an Open folder button, and whenever another program comes to the front
+  // (qsoFocus('away') from the plugin), the next mouse press on the page is swallowed whole (down, up and click). The
+  // guard ends with that press, 0.7 s after the game is back in front without a click ('back': Alt+Tab), or when
+  // nothing left the front within 3 s of the button press ('stay').
+  var clickGuard = false, guardTimer = null, swallowing = false, swallowTimer = null;
+  function armClickGuard() { clickGuard = true; clearTimeout(guardTimer); guardTimer = null; }
+  function endClickGuard(ms) {
+    clearTimeout(guardTimer);
+    guardTimer = setTimeout(function () { clickGuard = false; guardTimer = null; }, ms);
+  }
+  window.qsoFocus = function (state) {
+    state = String(state || '');
+    if (state === 'away') armClickGuard();
+    else if (state === 'back') { if (clickGuard) endClickGuard(700); }
+    else if (state === 'stay') { clearTimeout(guardTimer); guardTimer = null; clickGuard = false; }
+  };
+  function swallow(event) { event.preventDefault(); event.stopImmediatePropagation(); }
+  window.addEventListener('mousedown', function (event) {
+    if (!clickGuard) return;
+    clickGuard = false;
+    clearTimeout(guardTimer); guardTimer = null;
+    swallowing = true;
+    clearTimeout(swallowTimer);
+    swallowTimer = setTimeout(function () { swallowing = false; }, 1500);  // a press with no click event after it
+    swallow(event);
+  }, true);
+  window.addEventListener('mouseup', function (event) { if (swallowing) swallow(event); }, true);
+  window.addEventListener('click', function (event) {
+    if (!swallowing) return;
+    swallowing = false;
+    clearTimeout(swallowTimer);
+    swallow(event);
+  }, true);
+
   gearButton.addEventListener('mousedown', function (event) { event.preventDefault(); });
   gearButton.addEventListener('click', function () {
     showSettings(!settingsOpen);
@@ -2018,6 +2182,7 @@
     else if (zone === 'top') els = [sortButton, untrackButton];
     else if (zone === 'search') els = [search];
     else if (zone === 'gear') els = [gearButton];  // 1.5.0 R2 (B9): above the search box
+    else if (zone === 'banner') els = crashBanner.querySelectorAll('button');  // 1.6.0: the crash notice
     else if (zone === 'detail') els = detail.querySelectorAll('button');
     return Array.prototype.filter.call(els, shown);
   }
@@ -2111,13 +2276,20 @@
     if (action === 'cancel') { enterList(); return true; }
     var move = action === 'up' || action === 'down' || action === 'left' || action === 'right';
     if (padZone === 'gear') {                                        // 1.5.0 R2 (B9): Settings, top right
-      if (action === 'down') { padZone = 'search'; padAt = 0; }
+      if (action === 'down') { padZone = shown(crashBanner) ? 'banner' : 'search'; padAt = 0; }
       else if (action === 'accept') { padAction('settings'); return true; }
       else if (!move) return false;
     } else if (padZone === 'search') {                               // full width, above Sort and Untrack all
       if (action === 'down') { padZone = 'top'; padAt = lastTop; }   // back to the button it came from
-      else if (action === 'up') { padZone = 'gear'; padAt = 0; }     // 1.5.0 R2 (B9): up to the Settings button
+      else if (action === 'up') { padZone = shown(crashBanner) ? 'banner' : 'gear'; padAt = 0; }  // 1.5.0 R2 (B9): up to Settings
       else if (action === 'accept') { keyNav = false; enterList(); search.focus(); return true; }  // type; nothing opens
+      else if (!move) return false;
+    } else if (padZone === 'banner') {                               // 1.6.0 crash notice: Go to Settings | Dismiss
+      if (action === 'up') { padZone = 'gear'; padAt = 0; }
+      else if (action === 'down') { padZone = 'search'; padAt = 0; }
+      else if (action === 'left' && padAt > 0) padAt -= 1;
+      else if (action === 'right' && padAt < items.length - 1) padAt += 1;
+      else if (action === 'accept') { items[padAt].click(); return true; }  // both buttons move the ring themselves
       else if (!move) return false;
     } else if (padZone === 'top') {                                  // Sort (over the tabs) | Untrack all (over the list)
       if (action === 'down') { if (padAt === 0) enterZone('tabs', 0); else enterList(); return true; }
@@ -2165,6 +2337,7 @@
 
   function padSettings(action) {
     if (themeListOpen) { themeListAction(action); return; }  // 1.2.0: the open preset list takes every move
+    if (action === 'cancel' && resetAsk) { answerReset(false); return; }  // 1.6.0
     if (action === 'cancel' || action === 'settings') { showSettings(false); paintPadFocus(); return; }
     // 1.5.0: LB / RB switch the Settings tab from anywhere; the ring goes to the tab row.
     if (action === 'tabPrev' || action === 'tabNext') { setSettingsTab(settingsTab + (action === 'tabPrev' ? -1 : 1)); return; }
@@ -2179,6 +2352,15 @@
       if (to >= 0 && to < SETTINGS_TABS.length) setSettingsTab(to);  // stops at the ends, as it looks
       return;
     }
+    // 1.6.0: Down on a page's last control first scrolls the rest of the page into view (text below it, e.g. Help's file
+    // list), then leaves the page; End / PgDn show the page's end too.
+    var pageRest = settingsPage ? settingsPage.scrollHeight - settingsPage.clientHeight - settingsPage.scrollTop : 0;
+    var nextOut = !rows[padRow + 1] || !settingsPage || !settingsPage.contains(rows[padRow + 1][0]);
+    if (action === 'down' && !onTabs && ringedEl && settingsPage && settingsPage.contains(ringedEl) && nextOut && pageRest > 4) {
+      settingsPage.scrollTop += Math.max(40, settingsPage.clientHeight * 0.6);
+      return;
+    }
+    if ((action === 'pageDown' || action === 'end') && settingsPage) settingsPage.scrollTop = settingsPage.scrollHeight;
     if (action === 'up') { padRow -= 1; }
     else if (action === 'down') { padRow += 1; if (onTabs) padCol = 0; }
     else if (action === 'left') { if (onPicker) setTheme(themeStep(-1), 'later'); else padCol -= 1; }
@@ -2221,13 +2403,22 @@
 
   window.qsoPad = function (raw) {
     if (panel.hidden) return;
+    var action = String(raw || '');
     if (!padMode) setPadMode(true);
-    padAction(String(raw || ''));
+    padAction(action);
   };
 
   // One ring action, from the pad (qsoPad) or the arrow keys / Enter (1.1.1).
   function padAction(action) {
-    if (document.activeElement === search) search.blur();
+    if (document.activeElement === search) {
+      if (action === 'cancel') {  // 1.6.0 (MENU-STYLE-GUIDE 3.2): B while typing clears the text first, then leaves the box
+        if (search.value) { clearSearch(); return; }
+        search.blur();
+        enterZone('search', 0);
+        return;
+      }
+      search.blur();
+    }
     if (settingsOpen) { padSettings(action); return; }
     if (action.indexOf('scroll:') === 0) { detail.scrollTop += Number(action.slice(7)) || 0; return; }
     if (action === 'tabPrev' || action === 'tabNext') { padTab(action === 'tabPrev' ? -1 : 1); return; }
@@ -2251,7 +2442,7 @@
       case 'hide': if (!hist) toggleHide(quest); break;
       case 'map': if (!hist) showOnMap(quest); break;
       case 'settings': padRow = 0; padCol = settingsTab; showSettings(true); if (settingsPage) settingsPage.scrollTop = 0; paintPadFocus(); break;
-      case 'cancel': send('close'); break;
+      case 'cancel': send('close:pad'); break;
       default: break;
     }
     paintPadFocus();
@@ -2277,4 +2468,5 @@
     if (keyNav) { keyNav = false; padZone = 'list'; paintPadFocus(); }  // 1.1.1
     if (padMode) setPadMode(false, function (redo) { setTimeout(redo, 0); });
   }, true);
+
 })();

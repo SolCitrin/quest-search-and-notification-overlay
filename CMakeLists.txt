@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(QuestSearchOverlay VERSION 1.5.0 LANGUAGES CXX RC)
+project(QuestSearchOverlay VERSION 1.6.0 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "QuestSearchOverlay requires Windows x64")
@@ -41,7 +41,7 @@ set_property(CACHE QSO_PARTS PROPERTY STRINGS all notify)
 set(QSO_CORE_SOURCES src/main.cpp src/core/View.cpp src/core/Boxes.cpp src/core/Settings.cpp src/core/History.cpp)
 set(QSO_CAPTURE_SOURCES src/capture/Capture.cpp src/capture/B612.cpp)
 set(QSO_QUEST_SOURCES src/quests/InputHook.cpp src/quests/QuestReader.cpp src/quests/Overlay.cpp src/quests/Nearby.cpp
-    src/quests/Pins.cpp src/quests/Bounty.cpp src/quests/Ready.cpp)
+    src/quests/Pins.cpp src/quests/Bounty.cpp src/quests/Ready.cpp src/quests/BugReport.cpp)
 if(QSO_PARTS STREQUAL "all")
     set(QSO_TARGET QuestSearchOverlay)
     set(QSO_PART_QUESTS 1)
@@ -67,7 +67,8 @@ target_include_directories(${QSO_TARGET} PRIVATE src src/core src/capture "${QSO
 if(QSO_PART_QUESTS)
     target_include_directories(${QSO_TARGET} PRIVATE src/quests)
 endif()
-target_link_libraries(${QSO_TARGET} PRIVATE CommonLibSSE::CommonLibSSE)
+# 1.6.0 bug report: SHGetKnownFolderPath / ShellExecuteW (shell32), CoInitializeEx (ole32).
+target_link_libraries(${QSO_TARGET} PRIVATE CommonLibSSE::CommonLibSSE shell32 ole32)
 target_precompile_headers(${QSO_TARGET} PRIVATE src/PCH.h)
 # File names (DLL, INI, view folder, log, co-save ID QSOP) stay as before so saves and settings carry over; only the
 # name the player reads changed (QSO_DISPLAY_NAME).

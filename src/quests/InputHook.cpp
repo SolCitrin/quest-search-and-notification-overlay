@@ -462,7 +462,7 @@ namespace QSO::InputHook
             if (!tween && (InGameplay() || InMap())) {
                 g_pendingEventOpen = false;
                 logger::info("Mod event {}: opening the overlay{}.", kOpenEvent, g_lastInputPad.load() ? " (last input: gamepad)" : "");
-                Overlay::Open(g_lastInputPad.load());
+                Overlay::Open(g_lastInputPad.load(), "code");
                 return;
             }
             if (a_tries <= 0) {

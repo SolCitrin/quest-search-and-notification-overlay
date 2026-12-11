@@ -3,6 +3,7 @@
 #include "Boxes.h"
 #include "History.h"
 #include "Settings.h"
+#include "SolCitrinInput.h"  // 1.6.1: shared atomic hook write (INPUT-HOOK-RULES.md R5), copied unchanged
 #if QSO_PART_QUESTS
 #    include "Bounty.h"
 #endif
@@ -47,6 +48,11 @@ namespace
     };
     std::atomic<Path> g_path{ Path::kNone };
     std::uint32_t     g_mainThread = 0;
+    // 1.6.1 rc2: the hook is written at kInputLoaded (rule R1: the HUD's own threads run this call once lines show) and
+    // passes every line to the game untouched until SetReady() opens this gate, last in kDataLoaded, once the page exists.
+    SolCitrinInput::Gate g_gate;
+    std::uintptr_t       g_site = 0;      // the call site, when the callsite path was written
+    std::string          g_siteAfter;     // its 16 bytes right after our write (compared again at kDataLoaded)
     std::uint64_t     g_seq = 0;                // under g_hookLock
     std::chrono::steady_clock::time_point g_last{};
     std::atomic<bool> g_dumpB612{ true };       // list B612's items with the next line
@@ -399,6 +405,9 @@ namespace
         static bool thunk(RE::GFxValue::ObjectInterface* a_self, void* a_data, RE::GFxValue* a_result, const char* a_name,
             const RE::GFxValue* a_args, RE::UPInt a_numArgs, bool a_isDObj)
         {
+            if (!g_gate.IsOpen()) {
+                return func(a_self, a_data, a_result, a_name, a_args, a_numArgs, a_isDObj);  // 1.6.1 rc2: not set up yet
+            }
             try {
                 if (!a_name || std::strcmp(a_name, kMethod) != 0) {
                     logger::warn("Capture: call site: method is \"{}\", not ShowMessage (passed on)", a_name ? a_name : "<null>");
@@ -431,6 +440,9 @@ namespace
     {
         static RE::UI_MESSAGE_RESULTS thunk(RE::HUDMenu* a_this, RE::UIMessage& a_message)
         {
+            if (!g_gate.IsOpen()) {
+                return func(a_this, a_message);  // 1.6.1 rc2: not set up yet
+            }
             try {
                 if (a_message.type == RE::UI_MESSAGE_TYPE::kUpdate && a_message.data) {
                     if (const auto* data = skyrim_cast<RE::HUDData*>(a_message.data);
@@ -521,7 +533,7 @@ namespace QSO::Capture
     void LogEarlyBytes()
     {
         try {
-            logger::info("Capture: Plugin load: call-site bytes before kDataLoaded (compare with the kDataLoaded check below):");
+            logger::info("Capture: Plugin load: call-site bytes before kInputLoaded (compare with the kInputLoaded check below):");
             const auto c = CheckSite(false);
             logger::info("Capture:   16 bytes at the site: {} -> {}", Hex(c.site, 16), c.Ok() ? "all checks OK" : "checks FAIL");
         } catch (...) {
@@ -533,26 +545,60 @@ namespace QSO::Capture
     {
         g_mainThread = REX::W32::GetCurrentThreadId();
         const auto version = REL::Module::get().version();
-        logger::info("Capture: kDataLoaded (main thread {}): checking the ShowMessage call site on {}:", g_mainThread, version.string());
+        logger::info("Capture: kInputLoaded (main thread {}): checking the ShowMessage call site on {}:", g_mainThread, version.string());
 
         const auto c = CheckSite(true);
         if (c.Ok()) {
-            ShowMessageCall::func = SKSE::GetTrampoline().write_call<5>(c.site, ShowMessageCall::thunk);
-            g_path = Path::kCallsite;
-            QSO::Boxes::SetCaptureHooked(true);
-            logger::info("Capture: ACTIVE PATH: callsite (write_call<5> on the ShowMessage Invoke call). Lines are logged, then taken for boxes or left to vanilla (see each line).");
-            return;
+            // 1.6.1: this call runs on the HUD's own threads. rc1 wrote it at kDataLoaded, where a line could already be
+            // showing, and on 1.6.1170 its 4 target bytes cross an 8-byte boundary (no single atomic store: plain copy).
+            // rc2 writes it at kInputLoaded, before the main menu, when no HUD line is shown yet (R1); the shared helper
+            // still stores the previous target first.
+            const char* how = "";
+            if (SolCitrinInput::WriteCall5(c.site, reinterpret_cast<const void*>(&ShowMessageCall::thunk), SKSE::GetTrampoline().allocate(14),
+                    [](std::uintptr_t a_prev) { ShowMessageCall::func = a_prev; }, &how)) {
+                g_path = Path::kCallsite;
+                g_site = c.site;
+                g_siteAfter = Hex(c.site, 16);
+                logger::info("Capture: callsite written at kInputLoaded ({}); 16 bytes at the site now: {}. Lines pass to the game "
+                             "untouched until QSNO is set up.", how, g_siteAfter);
+                return;
+            }
+            logger::warn("Capture: call site not written ({}).", how);
         }
 
         logger::warn("Capture: Call-site checks failed: NOT writing there. FALLBACK: hooking HUDMenu vtable slot 0x4 (kNotification only).");
+        // 1.6.1: one atomic pointer swap, previous function stored first (SolCitrinInput::WriteVfunc).
         REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
-        ProcessMessageHook::func = vtbl.write_vfunc(0x4, ProcessMessageHook::thunk);
+        if (!SolCitrinInput::WriteVfunc(reinterpret_cast<std::uintptr_t*>(vtbl.address()) + 0x4,
+                reinterpret_cast<const void*>(&ProcessMessageHook::thunk), [](std::uintptr_t a_prev) { ProcessMessageHook::func = a_prev; })) {
+            logger::warn("Capture: could not write HUDMenu vtable slot 0x4 either: no capture; the game shows its own lines.");
+            return;
+        }
         const auto previous = ProcessMessageHook::func.address();
         logger::info("Capture:   previous slot 0x4 = {:X}, owner {} ({})", previous, OwnerOf(previous),
             previous == kProcessMessageId.address() ? "vanilla" : "NOT vanilla: another mod hooked it first");
         g_path = Path::kVtable;
+        logger::warn("Capture: vtable slot written at kInputLoaded (fallback). Lines pass to the game untouched until QSNO is set up.");
+    }
+
+    void SetReady()
+    {
+        if (g_path == Path::kNone) {
+            return;
+        }
+        if (g_path == Path::kCallsite) {
+            const auto now = Hex(g_site, 16);
+            if (now == g_siteAfter) {
+                logger::info("Capture: kDataLoaded: 16 bytes at the site: {} (unchanged since our write).", now);
+            } else {
+                logger::warn("Capture: kDataLoaded: 16 bytes at the site: {} (CHANGED since our write: {}; another mod wrote this "
+                             "call after QSNO and now runs before QSNO's capture).", now, g_siteAfter);
+            }
+        }
         QSO::Boxes::SetCaptureHooked(true);
-        logger::warn("Capture: ACTIVE PATH: vtable (fallback). Lines are logged, then taken for boxes or left to vanilla (see each line).");
+        g_gate.Open();
+        logger::info("Capture: ACTIVE PATH: {} (hooked at kInputLoaded). Lines are logged, then taken for boxes or left to vanilla "
+                     "(see each line).", g_path == Path::kCallsite ? "callsite" : "vtable (fallback)");
     }
 
     void OnGameLoaded()

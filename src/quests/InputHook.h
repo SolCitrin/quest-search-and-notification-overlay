@@ -22,4 +22,8 @@ namespace QSO::InputHook
     // rc9: false if this game version's Address Library lacks the journal functions (then hold Start acts as a tap and
     // the page hides System / General Stats). Valid after RegisterMenuWatcher().
     bool GameMenuAvailable();
+
+    // 1.6.1 (INPUT-HOOK-RULES.md R2): Install() runs at kInputLoaded; until SetReady() (the last step of kDataLoaded)
+    // both hooks pass every key on untouched.
+    void SetReady();
 }

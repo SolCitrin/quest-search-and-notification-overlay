@@ -9,7 +9,7 @@ Layout inside the zip:
   README.txt                            what it is, requirements, installing by hand
 No source code goes in. Nothing is overwritten: the zip must not exist yet.
 
-Usage: python -I tools/package_release.py [version]   (default 1.6.0)
+Usage: python -I tools/package_release.py [version]   (default 1.6.1)
 """
 import hashlib
 import pathlib
@@ -17,7 +17,7 @@ import sys
 import zipfile
 import xml.dom.minidom
 
-version = sys.argv[1] if len(sys.argv) > 1 else '1.6.0'
+version = sys.argv[1] if len(sys.argv) > 1 else '1.6.1'
 project = pathlib.Path(__file__).resolve().parent.parent
 core = project / 'dist' / f'Quest Search and Notification Overlay {version}'
 addons = project / 'addons' / 'tweenmenu-overhaul'

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fomod>
+	<Name>Quest Search and Notification Overlay</Name>
+	<Author>SolCitrin</Author>
+	<Version>1.6.1</Version>
+	<Website>https://github.com/SolCitrin/quest-search-and-notification-overlay</Website>
+	<Description>A fast, searchable quest overlay in place of the journal (J, or Start on a controller), quest boxes near your objectives, and optional boxes for the game's top-left notifications. Needs SKSE, Address Library and Prisma UI.</Description>
+	<Groups>
+		<element>User Interface</element>
+	</Groups>
+</fomod>

@@ -4,6 +4,7 @@
 #include "QuestReader.h"
 #include "Settings.h"
 #include "View.h"
+#include "SolCitrinInput.h"  // 1.6.1: shared input-hook helper (INPUT-HOOK-RULES.md R5), copied unchanged
 
 #include <chrono>
 #include <thread>
@@ -13,6 +14,11 @@ namespace QSO::InputHook
 {
     namespace
     {
+        // 1.6.1 (launch crash at SkyrimSE+CD8FBB, INPUT-HOOK-RULES.md R2): the hooks are written at kInputLoaded, before
+        // the rest of QSNO is set up. Until main.cpp opens this gate (last thing in kDataLoaded), both thunks hand every
+        // event on untouched.
+        SolCitrinInput::Gate g_gate;
+
         // True from a swallowed J press until its release, so the held/up events of the
         // same press are swallowed too and the game never sees half a key press.
         std::atomic<bool>          g_swallowing{ false };
@@ -534,6 +540,9 @@ namespace QSO::InputHook
         {
             static bool thunk(RE::MenuOpenHandler* a_this, RE::ButtonEvent* a_event)
             {
+                if (!g_gate.IsOpen()) {
+                    return func(a_this, a_event);  // 1.6.1: not set up yet, the game handles the key
+                }
                 const auto userEvents = RE::UserEvents::GetSingleton();
                 if (a_event && userEvents && Settings::Get().interceptJournalKey && a_event->IsDown() &&
                     a_event->QUserEvent() == userEvents->journal && !Overlay::IsOpen() && MenuControlsOn()) {
@@ -594,8 +603,13 @@ namespace QSO::InputHook
                     fnOff, slot, vtOff);
                 return;
             }
-            REL::Relocation<std::uintptr_t> vt{ REL::Offset(vtOff) };
-            MenuOpenProcessButton::func = vt.write_vfunc(slot, MenuOpenProcessButton::thunk);
+            // 1.6.1: written at kInputLoaded with one atomic pointer swap, the previous function stored first (R1, R5).
+            auto* const entry = reinterpret_cast<std::uintptr_t*>(base + vtOff) + slot;
+            if (!SolCitrinInput::WriteVfunc(entry, reinterpret_cast<const void*>(&MenuOpenProcessButton::thunk),
+                    [](std::uintptr_t a_prev) { MenuOpenProcessButton::func = a_prev; })) {
+                logger::warn("Journal key: could not write the MenuOpenHandler::ProcessButton slot; J is read early, as in 1.3.2.");
+                return;
+            }
             g_lateHook = true;
             logger::info("Journal key: read late, in the game's MenuOpenHandler::ProcessButton (vtable SkyrimSE+{:X} "
                          "slot {}); anything that keeps J from the game keeps it from the overlay too.",
@@ -836,7 +850,12 @@ namespace QSO::InputHook
             static void thunk(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher, RE::InputEvent** a_events)
             {
                 if (!g_firstDispatchLogged.exchange(true)) {
-                    logger::info("Input dispatch hook is live (first call seen).");
+                    logger::info("Input dispatch hook is live (first call seen{}).",
+                        g_gate.IsOpen() ? "" : "; every key passes through until QSNO is ready");
+                }
+                if (!g_gate.IsOpen()) {
+                    func(a_dispatcher, a_events);  // 1.6.1 R2: untouched until kDataLoaded set-up is done
+                    return;
                 }
                 if (a_events && *a_events && FilterEvents(a_events)) {
                     // Runs on the main thread already, but defer UI work until after dispatch.
@@ -896,11 +915,18 @@ namespace QSO::InputHook
             return false;
         }
 
-        auto& trampoline = SKSE::GetTrampoline();
-        DispatchInputEvent::func = trampoline.write_call<5>(target.address(), DispatchInputEvent::thunk);
-        logger::info("Input dispatch hook installed at SkyrimSE+{:X}; previous target SkyrimSE+{:X} "
+        // 1.6.1 (R1, R5): written at kInputLoaded, before the main menu, while nothing runs this call yet; and with the
+        // shared atomic write (previous target stored first, then one atomic store), as a second safety net.
+        const char* how = "";
+        if (!SolCitrinInput::WriteCall5(target.address(), reinterpret_cast<const void*>(&DispatchInputEvent::thunk),
+                SKSE::GetTrampoline().allocate(14), [](std::uintptr_t a_prev) { DispatchInputEvent::func = a_prev; }, &how)) {
+            logger::critical("Input dispatch hook NOT installed at SkyrimSE+{:X} ({}); J behaves as vanilla.",
+                target.address() - REL::Module::get().base(), how);
+            return false;
+        }
+        logger::info("Input dispatch hook installed at SkyrimSE+{:X} at kInputLoaded ({}); previous target SkyrimSE+{:X} "
                      "(a different value from the vanilla one means another mod hooked first and we chain to it).",
-            target.address() - REL::Module::get().base(),
+            target.address() - REL::Module::get().base(), how,
             DispatchInputEvent::func.address() - REL::Module::get().base());
         InstallLateHook();  // 1.3.3: needs the early hook (it decides the pad Start release)
         return true;
@@ -933,4 +959,10 @@ namespace QSO::InputHook
     void OpenGameMenu(int a_tab, const char* a_reason) { OpenJournal(a_tab, a_reason); }
 
     bool GameMenuAvailable() { return g_gameMenuOk.load(); }
+
+    void SetReady()
+    {
+        g_gate.Open();
+        logger::info("Input: QSNO is set up; keys are read from now on.");
+    }
 }

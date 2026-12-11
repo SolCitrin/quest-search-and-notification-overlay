@@ -57,11 +57,21 @@ namespace
                          "lines. Switching it on takes effect after a restart.");
             return;
         }
-        if (!QSO::View::Exists()) {
-            logger::warn("Capture: no view, so no hook either; the game shows its own lines.");
+        // 1.6.1 rc2: written at kInputLoaded; the view is checked at kDataLoaded (OpenCapture), before any line is taken.
+        QSO::Capture::Install();
+    }
+
+    // 1.6.1 rc2: last capture step of kDataLoaded. Without the page, the hook stays shut and the game shows its own lines.
+    void OpenCapture()
+    {
+        if (!QSO::Settings::Get().captureEnabled) {
             return;
         }
-        QSO::Capture::Install();
+        if (!QSO::View::Exists()) {
+            logger::warn("Capture: no view, so the hook stays shut; the game shows its own lines.");
+            return;
+        }
+        QSO::Capture::SetReady();
     }
 
     void OnMessage(SKSE::MessagingInterface::Message* a_msg)
@@ -86,29 +96,40 @@ namespace
                 QSO::Capture::OnGameLoaded();
             }
             break;
+        case SKSE::MessagingInterface::kInputLoaded:
+            // 1.6.1 rc2: the capture hook too (the HUD's own threads run its call once lines show; R1). Shut until
+            // OpenCapture() at the end of kDataLoaded.
+            InstallCapture();
+#if QSO_PART_QUESTS
+            // 1.6.1 (launch crash at SkyrimSE+CD8FBB; INPUT-HOOK-RULES.md R1): written here, before the main menu, while
+            // the game does not run this input call yet. Until 1.6.0 it was written at kDataLoaded, when the game can
+            // already be passing input through it: a key event caught half way through the rewrite crashed the launch.
+            // Hooking at kDataLoaded was meant to wrap SKSE Menu Framework and Wheeler, but they hook at plugin load, so a
+            // hook written here still wraps them: we see keys first and keep them from those mods while the overlay is open.
+            if (!QSO::InputHook::Install()) {
+                logger::warn("Running without the input hook.");
+            }
+#endif
+            break;
         case SKSE::MessagingInterface::kDataLoaded:
             QSO::View::Initialize(QSO_VIEW_PAGE);  // the page loads while the game finishes starting
             QSO::Boxes::Initialize();
 #if QSO_PART_QUESTS
-            // 0.3.0: hook at kDataLoaded, not at plugin load. A later write_call wraps the earlier ones, so hooking last
-            // puts us OUTSIDE mods that hooked the same input call while loading (SKSE Menu Framework, Wheeler, ...):
-            // we see keys first and can keep them from those mods while the overlay is open.
-            if (!QSO::InputHook::Install()) {
-                logger::warn("Running without the input hook.");
-            }
+            // 1.6.1: the input hook is written at kInputLoaded (above) and passes keys through until SetReady() below.
             QSO::InputHook::RegisterMenuWatcher();
             QSO::Overlay::Initialize();
             QSO::Nearby::Install();
             QSO::Bounty::Install();  // 1.3.0: before the capture hook, which asks it about the game's bounty lines
             QSO::BugReport::DataLoaded();  // 1.6.0: the newest crash file, checked once for the crash notice
 #endif
-            // Hook here, not at plugin load: by now every plugin has done its load-time patching, so the byte check
-            // sees the call site as the game will run it, and a site someone else already took makes us fall back.
             QSO::Boxes::SetB612Present(QSO::B612::Detect());
-            InstallCapture();
+            OpenCapture();  // 1.6.1 rc2: hooked at kInputLoaded; lines are taken from here (after Bounty, B612 and the view)
             logger::info("Data loaded; view, box stack{} and capture ({}) set up.",
                 QSO_PART_QUESTS ? ", input hook, Journal Menu watcher, overlay" : "",
                 QSO::Boxes::CaptureHooked() ? "hooked" : "not hooked");
+#if QSO_PART_QUESTS
+            QSO::InputHook::SetReady();  // 1.6.1 R2: LAST in kDataLoaded; from here the input hook reads keys
+#endif
             break;
         default:
             break;
@@ -117,7 +138,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version = REL::Version{ 1, 6, 0, 0 },
+    .Version = REL::Version{ 1, 6, 1, 0 },
     .Name = QSO_PLUGIN_NAME ""sv,
     .Author = "SolCitrin"sv,
     .StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -151,7 +172,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
         QSO::Capture::LogEarlyBytes();
     }
 
-    SKSE::AllocTrampoline(64);  // reserved now; the hooks themselves are written at kDataLoaded (input 14, capture 14)
+    // Reserved now. 14 bytes per hook: input dispatch (written at kInputLoaded), capture (kDataLoaded); 1.6.1 writes both
+    // with SolCitrinInput::WriteCall5, which takes the same 14 bytes write_call took.
+    SKSE::AllocTrampoline(64);
 
     if (const auto messaging = SKSE::GetMessagingInterface()) {
         messaging->RegisterListener(OnMessage);

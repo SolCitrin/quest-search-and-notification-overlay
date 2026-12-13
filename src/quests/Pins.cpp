@@ -153,4 +153,10 @@ namespace QSO::Pins
         std::scoped_lock guard(lock);
         return hidden.contains(a_quest);
     }
+
+    bool IsPinned(RE::FormID a_quest)
+    {
+        std::scoped_lock guard(lock);
+        return pins.contains(a_quest);
+    }
 }

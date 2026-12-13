@@ -2,14 +2,14 @@
 
 Layout inside the zip:
   Core/...                              always installed (the built package from tools/Build.ps1: DLL, INI, licences,
-                                        the five view files)
+                                        the six view files)
   TweenMenu Overhaul - Replace/...      option: our quests.json (replaces TMO's Quests entry)
   TweenMenu Overhaul - Add/...          option: our qsno_questsearch.json (a separate QUEST SEARCH entry)
   fomod/info.xml, fomod/ModuleConfig.xml
   README.txt                            what it is, requirements, installing by hand
 No source code goes in. Nothing is overwritten: the zip must not exist yet.
 
-Usage: python -I tools/package_release.py [version]   (default 1.6.1)
+Usage: python -I tools/package_release.py [version]   (default 1.7.0)
 """
 import hashlib
 import pathlib
@@ -17,7 +17,7 @@ import sys
 import zipfile
 import xml.dom.minidom
 
-version = sys.argv[1] if len(sys.argv) > 1 else '1.6.1'
+version = sys.argv[1] if len(sys.argv) > 1 else '1.7.0'
 project = pathlib.Path(__file__).resolve().parent.parent
 core = project / 'dist' / f'Quest Search and Notification Overlay {version}'
 addons = project / 'addons' / 'tweenmenu-overhaul'
@@ -25,9 +25,10 @@ packaging = project / 'packaging' / version
 out = project / 'release' / version / f'Quest Search and Notification Overlay {version}.zip'
 
 core_files = ['SKSE/Plugins/QuestSearchOverlay.dll', 'SKSE/Plugins/QuestSearchOverlay.ini',
+              'SKSE/Plugins/QuestSearchOverlay_GatherQuests.txt',  # 1.7.0-test11
               'SKSE/Plugins/QuestSearchOverlay-LICENSE.txt', 'SKSE/Plugins/QuestSearchOverlay-THIRD-PARTY.txt'] + \
              [f'PrismaUI/views/QuestSearchOverlay/{f}' for f in
-              ('index.html', 'overlay.css', 'overlay.js', 'boxes.css', 'boxes.js')]
+              ('index.html', 'overlay.css', 'overlay.js', 'boxes.css', 'boxes.js', 'thanks.txt')]
 
 entries = []  # (path in zip, source file)
 for f in core_files:

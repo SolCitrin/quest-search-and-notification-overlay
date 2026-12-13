@@ -7,14 +7,26 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 
 ## Features
 - **Quest overlay (J, or Start on a controller):** every open quest with its objectives, place and journal text, grouped by type.
-  - Search as you type. Esc (or B on a controller) clears the search first; the next Esc closes the overlay.
+  - Search as you type. Enter goes to the list (1.7.0; before, it tracked the top result). Esc (or B on a controller)
+    clears the search first; the next Esc closes the overlay (`bEscClears`, `bRememberSearch`).
   - Track (Enter), pin (P) and hide (H) quests, and show a quest on the world map (M).
   - Tabs: Pinned, Nearby, Ready, Main, Side, Misc, Completed, Hidden and Notifications, plus System and General Stats,
     which open the game's own journal on that tab. Completed on its own lists every quest you have finished.
   - Pins and hidden quests are saved in the SKSE co-save.
+- **Marked quest items (1.7.0, `iItemHighlight`):** items your open quests ask for get a coloured bar in SkyUI's inventory,
+  container, barter and gift menus; it pulses while you still need more and goes dim once you carry enough. In QuickLoot IE
+  (4.1 or newer through its API, or 3.4) the item's name is coloured. Hidden quests, quests without a name and items the
+  game protects as quest items are left out.
+- **Which quest wants this? (1.7.0):** the open key on a marked item (inventory, container, barter) opens a list of only
+  the quests that want it.
+- **Item counts (1.7.0):** "Jazbay Grapes 12/20" and "You still need 8 more", read from the quest's turn-in dialogue
+  conditions or from a Missives objective. Quests that count in a script of their own are listed in
+  `SKSE/Plugins/QuestSearchOverlay_GatherQuests.txt`; the file explains how to add one.
 - **Ready to turn in (1.5.0):** a READY tag and a Ready tab for quests you can hand in now: you carry what the
   turn-in conversation asks for, or the next step hands something over after an earlier one was done. Covers jobs
-  where you hand over an item (missives, favours, fetch quests); never gold payments or bounties. `bShowReady`.
+  where you hand over an item (missives, favours, fetch quests); never gold payments or bounties. The tag goes away
+  again while you carry too few (1.7.0). The part that reads the quest's own text only understands English.
+  `bShowReady`.
 - **Repeated jobs (1.5.0):** a quest you take again (a Missives job, for example) lists its finished earlier run under
   Completed, tagged EARLIER RUN, instead of as still open.
 - **Big text and full screen (1.5.0):** text size 70% to 200% (`iTextScale`; 70% since 1.6.0) and a full-screen option
@@ -24,19 +36,24 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
   mod versions, settings) into `Documents/My Games/Skyrim Special Edition/SKSE/QSNO Reports/`, with the Windows user
   name replaced by `<user>`, and shows it in Windows Explorer. "Report on GitHub" opens this repository's bug report
   form. The tab also lists where the mod keeps its files.
-- **Crash notice (1.6.0):** when the newest crash log names `QuestSearchOverlay.dll` in its call stack, the overlay
+- **Crash notice (1.6.0):** when a crash log since the last check names `QuestSearchOverlay.dll` in its call stack, the overlay
   shows a yellow notice (Go to Settings / Dismiss) on every opening until dismissed; once per crash (`[Bug report]
   sLastCrashSeen` in the settings file).
 - **Controller support:** tap Start to open and close the overlay; hold Start for the game's pause menu. D-pad or
   left stick: move a gold ring anywhere (list, tabs, Sort / Untrack all, search box, details) · A: press · B: back to
   the list / close · X: pin · Y: show on map · R3: hide · LB / RB: walk the tabs · LT / RT: page up / down · right
   stick: scroll the details · Back: settings. There is no on-screen keyboard: typing a search needs a keyboard.
-  The arrow keys move the same ring with a keyboard; pointing at a quest with the mouse previews it in the details pane.
+  The arrow keys, and W A S D (1.7.0, `bWasdMoves`), move the same ring with a keyboard; Enter or A on a group heading
+  folds it (1.7.0); pointing at a quest with the mouse previews it in the details pane.
 - **Quest boxes:** a box when a quest updates, and when you arrive at or leave a town with open objectives, or come
   near one.
 - **Game notifications as boxes (on by default; one switch on the Settings page turns them off):** the game's own
   top-left lines ("Gold added", "Autosaving...") become boxes in the same stack. The boxes wait while a menu, a loading screen or another mod's UI page (Prisma UI or Magelight UI) is open, and while another mod's window has the keyboard and mouse (IED, Outfit Distributor, SKSE Menu Framework...). Lines that the B612 notification
   manager handles are passed through to it.
+- **Your own keys (1.7.0):** the open key (Settings > Quest list > Journal key: follow the game's Journal key, or press
+  another one) and a key that closes the oldest box (Shift+J; Settings > Boxes > Closing boxes early; on a controller a
+  pair of buttons you pick). A check looks for the close key in the game's controls and in other mods' config files and
+  shows a one-time notice if it is taken. It cannot see keys a mod keeps in its own code.
 - **Over menu style (1.5.0, `iOverMenuStyle`):** #1 boxes wait until you close a menu (the default), #2 boxes show
   while you talk, craft, loot, trade or look at the inventory or the map, #3 boxes show over everything except the
   loading screen.
@@ -54,13 +71,14 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
   change (a crime, a fine, jail, a quest) gets a box with the new amount. A new bounty in a hold whose box is still
   up counts up that box: the new total, the gold added ("+40") and a count. Works for mod holds with their own jail
   too. Both are on the Settings page under Messages > Crime (`[Crime]` in the INI).
-- **Settings page** inside the overlay, with tabs along the top (Display, Quest list, Boxes, Messages, Help): colours,
+- **Settings page** inside the overlay, with tabs along the top (Display, Quest list, Boxes, Messages, Help, Thank You): colours,
   text size, position, style, scale, box times, max boxes, crime (bounty boxes), and more. Saved to
   `Documents/My Games/Skyrim Special Edition/SKSE/QuestSearchOverlay_Settings.ini`. Once you change anything there,
   that file overrides `QuestSearchOverlay.ini`; the page's Reset button goes back to the INI (it asks first).
 - **TweenMenu Overhaul:** the installer can make its QUESTS entry open the overlay, or add a separate QUEST SEARCH
   entry.
-- **For other mods:** the SKSE mod event `QSNO_OpenQuests` opens the overlay.
+- **For other mods:** the SKSE mod event `QSNO_OpenQuests` opens the overlay. The DLL export `QSNO_ShowNotice` shows a
+  message in this mod's notice box (1.7.0; README.txt in the zip).
 
 ## Requirements
 - Skyrim **1.6.1170** or **1.7.104** (one DLL for both). These are the only supported versions.
@@ -71,7 +89,8 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 - **Prisma UI (required):** 1.4.1 or newer on 1.6.1170;
   1.5.0 or newer on 1.7.104 (Prisma UI's first build for 1.7). Tested with 1.4.1 and 1.5.1. Without it the J key
   opens nothing (the pause menu's Quests tab still works).
-- Optional: TweenMenu Overhaul 1.2.1 or newer.
+- Optional: SkyUI (marks in the item menus), QuickLoot IE 4.1 or newer, or 3.4 (coloured names), TweenMenu Overhaul
+  1.2.1 or newer.
 
 **Keyboard or controller.** On a controller, Start (your Journal button) opens the overlay and holding it opens the
 game's pause menu; typing a search needs a keyboard. The controller layout is fixed and uses Xbox button names.
@@ -92,7 +111,8 @@ zip).
 ## Technical notes
 - It takes over the Journal key (J, and Start on a controller) from gameplay. The vanilla journal stays one step away: the System / General Stats entries, holding Start, or Esc and the pause menu's tabs. If you rebind Journal in the Controls menu, the overlay moves with it.
 - J is read where the game itself opens the journal, so while another mod's window has the keyboard (IED, Outfit Distributor, SKSE Menu Framework...), J types there and doesn't open the overlay.
-- A custom key (iHotkey in the INI) is seen by the game too: pick one that isn't bound to anything in the Controls menu.
+- dMenu's own key still works while the overlay is open, so dMenu opens on top of it (Page Down in LoreRim). Pick another key in dMenu's settings file if it gets in your way.
+- A custom key (Settings > Quest list > Open key, or iHotkey in the INI) is seen by the game too: pick one that isn't bound to anything in the Controls menu.
 - Boxes wait while a Prisma UI or Magelight UI page has the focus (SkyrimNet's chat, SeverActions), and while another mod's window has the keyboard and mouse (IED, Outfit Distributor, SKSE Menu Framework...), unless you pick Over menu style #3.
 - Bounty boxes read every crime faction the game loads, including ones added by other mods (in LoreRim it finds Wyrmstooth, the Alik'r Desert, Cormar Valley and House Redoran). A crime faction without a name gets no box (the game shows its own line instead), and one without a jail gets no arrival box.
 - A game line that is only an icon (Oblivion Interaction Icons' save icon, for example) is left to the game, which draws the icon.
@@ -123,7 +143,7 @@ version. It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE).
 
 It is built with CommonLibSSE-NG, which is GPL-3.0-or-later with a Modding Exception and a Linking Exception (see
 that project's `EXCEPTIONS.md`). Other parts it uses keep their own licences: spdlog (MIT), rapidcsv (BSD-3-Clause),
-DirectXTK (MIT) and Prisma UI (its own licence).
+DirectXTK (MIT), the QuickLoot IE API header by MissCorruption (MIT) and Prisma UI (its own licence).
 
 ## User appreciation
 Thanks to the players whose bug reports and ideas made this mod better:

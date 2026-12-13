@@ -98,7 +98,9 @@ h1 { margin: 0; font-size: 1.55rem; letter-spacing: 0.22em; text-transform: uppe
 
 .columns { display: flex; gap: 1rem; min-height: 0; flex: 1 1 auto; }
 /* min-width: 0 so a long word in the detail pane cannot widen it and squeeze the list (the width stays put too). */
-#scroll { position: relative; min-height: 8rem; min-width: 0; overflow-y: auto; flex: 1 1 58%; }
+/* 1.7.0-test7: 4px of padding that never changes, so the gold list frame (#scroll.pad-list) sits in it, clear of the rows
+   and their tracked bar, and nothing moves when the frame comes and goes */
+#scroll { position: relative; min-height: 8rem; min-width: 0; overflow-y: auto; flex: 1 1 58%; padding: 4px; }
 #detail { flex: 1 1 42%; min-width: 0; overflow-y: auto; border-left: 1px solid var(--line-faint); padding: 0.1rem 0 0.2rem 1rem; }
 #detail h2 { margin: 0 0 0.35rem; font-size: 1.2rem; font-weight: normal; color: var(--gold); }
 #detail h3 { margin: 0.9rem 0 0.2rem; font-size: 0.74rem; font-weight: normal; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
@@ -119,7 +121,8 @@ h1 { margin: 0; font-size: 1.55rem; letter-spacing: 0.22em; text-transform: uppe
 #scroll::-webkit-scrollbar, #detail::-webkit-scrollbar { width: 0.4rem; }
 #scroll::-webkit-scrollbar-thumb, #detail::-webkit-scrollbar-thumb { background: var(--line); }
 #list { list-style: none; margin: 0; padding: 0; }
-.quest { padding: 0.5rem 0.6rem 0.5rem calc(0.6rem + 3px); border-bottom: 1px solid var(--line-faint); border-left: 3px solid transparent; cursor: pointer; }
+/* 1.7.0-test7: the tracked bar is 5px (was 3px); the left padding shrank by 2px so the text stays where it was in the row */
+.quest { padding: 0.5rem 0.6rem 0.5rem calc(0.6rem + 1px); border-bottom: 1px solid var(--line-faint); border-left: 5px solid transparent; cursor: pointer; }
 .quest:hover { background: var(--hover); }
 .quest.sel { background: var(--gold-soft); outline: 1px solid var(--line); outline-offset: -1px; }
 .quest.done { cursor: default; }
@@ -139,6 +142,14 @@ h1 { margin: 0; font-size: 1.55rem; letter-spacing: 0.22em; text-transform: uppe
 .objectives li.finished { text-decoration: line-through; opacity: 0.7; }
 .objectives li.more { font-style: italic; }
 .objectives li.more::before { content: ""; }
+/* 1.7.0-test11: the items a quest asks for, with the number the player carries */
+.needs { list-style: none; margin: 0.22rem 0 0; padding: 0; font-size: 0.84rem; color: var(--ink); }
+.needs.in-row { padding-left: 0.8rem; }
+.needs li { margin: 0.1rem 0; }
+.needs .n-count { margin-left: 0.45rem; white-space: nowrap; color: var(--gold); }
+.needs .n-still { margin-left: 0.6rem; color: var(--muted); }
+.needs .n-still::before { content: "\2014\00A0"; }
+.needs li.met, .needs li.met .n-count { color: var(--muted); }
 mark { background: var(--line); color: var(--ink); padding: 0 1px; }
 .empty { color: var(--muted); margin: 0.7rem 0.25rem; }
 
@@ -148,17 +159,11 @@ mark { background: var(--line); color: var(--ink); padding: 0 1px; }
 #toast.warn { color: var(--warn); }
 footer { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; color: var(--muted); font-size: 0.74rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
 kbd { border: 1px solid var(--line); padding: 0 0.28rem; margin-right: 0.15rem; color: var(--ink); font-family: inherit; }
-/* 0.17.1: the Notifications tab shows only the keys that work there */
-footer .k-hist, #panel.history-on footer .k-quest { display: none; }
-#panel.history-on footer .k-hist { display: inline; }
-/* 1.1.0 gamepad: pad hints while the pad is in use (k-pad: the quest list; k-pad-hist: the Notifications tab) */
-footer .k-pad, footer .k-pad-hist { display: none; }
-#panel.pad footer > span:not(.k-pad):not(.k-pad-hist) { display: none; }
-#panel.pad footer .k-pad { display: inline; }
-#panel.pad.history-on footer .k-pad { display: none; }
-#panel.pad.history-on footer .k-pad-hist { display: inline; }
-#panel.pad footer .k-r3-unhide, #panel.pad.hidden-on footer .k-r3-hide { display: none; }
-#panel.pad.hidden-on:not(.history-on) footer .k-r3-unhide { display: inline; }
+/* 1.7.0-test10: overlay.js (paintFooter) writes only the keys that do something where the focus is now */
+/* 1.7.0-test9: an item's quest list (the open key on a marked item): only the quests and their details */
+#panel.item-view .search, #panel.item-view #tabs, #panel.item-view #sort, #panel.item-view #untrackall,
+#panel.item-view #gear, #panel.item-view #help-hint { display: none !important; }
+#panel.item-view .filters #status { margin-left: 0; }
 /* rc5: the ring is drawn inside the control, so a scrolling column or pane never clips it */
 .pad-focus { outline: 2px solid var(--gold); outline-offset: -2px; }
 /* the search box ringed by the pad looks as it does with keyboard focus, plus the ring */
@@ -231,6 +236,9 @@ footer .k-pad, footer .k-pad-hist { display: none; }
 
 /* 1.5.0 R2: Over menu style #1 #2 #3 (small square buttons) and greyed timers (Group timers on) */
 .s-chips.s-nums { flex-wrap: nowrap; flex-shrink: 0; }
+.s-chips.s-oneline { flex-wrap: nowrap; flex-shrink: 0; }  /* 1.7.0: "Mark quest items" */
+.s-oneline .chip { white-space: nowrap; }
+#panel.big-text .s-chips.s-oneline { flex-wrap: wrap; flex-shrink: 1; }
 .chip.s-num { min-width: 2.4rem; text-align: center; justify-content: center; font-weight: bold; }
 .s-value.s-grey { color: var(--muted); opacity: 0.6; }
 /* 1.5.0 R2: a Settings tab whose page scrolls says so: a bar along the page's bottom edge until it is scrolled to the
@@ -251,9 +259,27 @@ footer .k-pad, footer .k-pad-hist { display: none; }
 .s-row { display: flex; align-items: center; gap: 0.8rem; margin: 0.35rem 0; }
 .s-label { width: 13rem; flex-shrink: 0; font-size: 0.9rem; }
 .s-hint { color: var(--muted); font-size: 0.74rem; opacity: 0.85; }
+/* 1.7.0 Thank You tab: two scroll windows side by side, a line between them */
+.s-thanks-intro { margin: 0; font-size: 0.9rem; }
+.s-row.s-thanks { align-items: stretch; gap: 0; margin: 0; min-height: 0; }
+.s-thanks-col { flex: 1 1 50%; min-width: 0; display: flex; flex-direction: column; padding: 0 1rem 0 0; }
+.s-thanks-col.s-thanks-right { border-left: 1px solid var(--line); padding: 0 0 0 1rem; }
+.s-thanks-title { margin: 0 0 0.5rem; font-size: 0.8rem; font-weight: normal; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
+.s-thanks-list { height: 18rem; max-height: 46vh; overflow-y: auto; padding: 0.3rem 0.5rem; border: 1px solid var(--line-faint); }
+.s-thanks-list::-webkit-scrollbar { width: 0.6rem; }
+.s-thanks-list::-webkit-scrollbar-track { background: var(--line-faint); }
+.s-thanks-list::-webkit-scrollbar-thumb { background: var(--line-strong); }
+.s-thanks-person { margin: 0 0 0.7rem; }
+.s-thanks-name { color: var(--gold); font-size: 0.95rem; }
+.s-thanks-line { font-size: 0.82rem; margin: 0.15rem 0 0 0.8rem; }
+.s-thanks-more { height: 1.1rem; text-align: center; font-size: 0.72rem; color: var(--gold); letter-spacing: 0.08em; text-transform: uppercase; }
+.s-thanks-more[hidden] { visibility: hidden; display: block; }
 .s-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .s-step { display: flex; align-items: center; gap: 0.3rem; }
 .s-step .chip { min-width: 1.9rem; text-align: center; }
+.s-pick .s-value { min-width: 6.4rem; text-align: center; }  /* 1.7.0-test2: the controller button pickers keep their arrows still */
+.s-bind { min-width: 6.4rem; text-align: center; }  /* 1.7.0-test3: press-to-bind buttons (Open key, the close key) */
+.s-tip { color: var(--muted); font-size: 0.72rem; opacity: 0.8; align-self: center; margin-left: 0.4rem; }  /* "Shift+ / Alt+ / Ctrl+ key accepted" */
 .s-value { min-width: 4.6rem; text-align: center; color: var(--ink); font-size: 0.95rem; }
 .s-screen { position: relative; width: 15rem; height: 8.4rem; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); }
 .s-screen .chip { position: absolute; font-size: 0.66rem; padding: 0.1rem 0.4rem; }
@@ -280,6 +306,8 @@ footer .k-pad, footer .k-pad-hist { display: none; }
 .group .g-arrow { width: 0.8rem; color: var(--muted); }
 .group .g-count { color: var(--muted); letter-spacing: 0; }
 .group.folded { opacity: 0.75; }
+/* 1.7.0: the ring can stop on a heading (A / Enter folds it), drawn like a selected quest row */
+.group.sel { background: var(--gold-soft); outline: 1px solid var(--line); outline-offset: -1px; opacity: 1; }
 .d-pinbutton { margin: 0 0.4rem 0.4rem 0; }
 .d-pinbutton.on { color: var(--gold); border-color: var(--gold); }
 

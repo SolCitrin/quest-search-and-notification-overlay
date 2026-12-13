@@ -1,7 +1,7 @@
 # Builds QuestSearchOverlay.dll and stages an MO2-ready mod folder under dist\.
 # Dependencies go in deps\ (see SOURCE-README.txt). -Parts notify compiles core + capture only
 # (HUDNotificationReplacer.dll) into build-notify-ng16\; it is not packaged.
-param([string]$PackageName = 'Quest Search and Notification Overlay 1.6.1', [ValidateSet('all', 'notify')][string]$Parts = 'all')
+param([string]$PackageName = 'Quest Search and Notification Overlay 1.7.0', [ValidateSet('all', 'notify')][string]$Parts = 'all')
 # 'Continue', not 'Stop': in Windows PowerShell 5.1 a native tool's stderr line (CMake's status messages)
 # becomes an error record, which 'Stop' turns into a failure. Failures are checked via $LASTEXITCODE / throw.
 $ErrorActionPreference = 'Continue'
@@ -28,7 +28,9 @@ if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
 $dll = "$build\Release\$target.dll"
 $dump = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object FullName -Match 'Hostx64\\x64' | Select-Object -First 1
 $exports = (& $dump.FullName /exports $dll) -join "`n"
-foreach ($s in 'SKSEPlugin_Load', 'SKSEPlugin_Query', 'SKSEPlugin_Version') { if ($exports -notmatch "\b$s\b") { throw "Missing export $s" } }
+$need = @('SKSEPlugin_Load', 'SKSEPlugin_Query', 'SKSEPlugin_Version')
+if ($Parts -eq 'all') { $need += 'QSNO_ShowNotice' }  # the notice box for other mods
+foreach ($s in $need) { if ($exports -notmatch "\b$s\b") { throw "Missing export $s" } }
 
 if ($Parts -ne 'all') {
     Write-Host "PASS $Parts build (not packaged): $dll"
@@ -40,6 +42,7 @@ if (Test-Path $package) { throw "Package exists, not overwriting: $package" }
 New-Item -ItemType Directory -Path "$package\SKSE\Plugins" | Out-Null
 Copy-Item $dll "$package\SKSE\Plugins"
 Copy-Item "$project\QuestSearchOverlay.ini" "$package\SKSE\Plugins"
+Copy-Item "$project\QuestSearchOverlay_GatherQuests.txt" "$package\SKSE\Plugins"
 # GPL-3.0 text and third-party notices travel with the DLL (they are kept as files in the project root).
 foreach ($f in 'QuestSearchOverlay-LICENSE.txt', 'QuestSearchOverlay-THIRD-PARTY.txt') { Copy-Item "$project\$f" "$package\SKSE\Plugins" }
 # PrismaUI loads views from Data\PrismaUI\views\<name>\ (CreateView("QuestSearchOverlay/index.html")).
@@ -47,7 +50,7 @@ $viewOut = "$package\PrismaUI\views\QuestSearchOverlay"
 New-Item -ItemType Directory -Path $viewOut | Out-Null
 # Only the page itself: demo.html / demo.js in view\ are for the browser preview and are not shipped.
 # 0.16.0: the box layer has its own files (boxes.js / boxes.css), shared with a future notifications-only build.
-$viewFiles = 'index.html', 'overlay.css', 'overlay.js', 'boxes.css', 'boxes.js'
+$viewFiles = 'index.html', 'overlay.css', 'overlay.js', 'boxes.css', 'boxes.js', 'thanks.txt'
 foreach ($f in $viewFiles) { Copy-Item "$project\view\$f" $viewOut }
 foreach ($f in $viewFiles) { if (!(Test-Path "$viewOut\$f")) { throw "View file missing: $f" } }
 Write-Host "PASS $package"

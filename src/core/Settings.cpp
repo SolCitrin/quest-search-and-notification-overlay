@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <set>
 
 namespace QSO::Settings
 {
@@ -10,26 +11,36 @@ namespace QSO::Settings
     {
         Values g_values;
         Values g_fromIni;  // what QuestSearchOverlay.ini alone says (for "Reset")
+        void (*g_onChanged)() = nullptr;  // 1.7.0-test3: SetOnChanged (ClashCheck::Start)
         // 1.6.0: the player's file holds Settings-page choices (read from it, or made on the page since). False = the
         // file, if any, holds only the [Bug report] section, and writing it must not pin the INI's values as choices.
         bool g_userPageKeys = false;
         std::atomic<bool> g_captureOn{ false };  // mirror of g_values.captureEnabled for the hook's thread
         std::atomic<bool> g_bountyChangeOn{ true };  // 1.3.0: mirror of g_values.bountyChange for the hook's thread
+        std::atomic<int>  g_itemHighlight{ 2 };      // 1.7.0: mirror of g_values.itemHighlight for QuickLoot IE's callbacks
+        std::atomic<const char*> g_quickLoot{ "none" };  // 1.7.0-test11: ItemHighlight.cpp
+
 
         void Mirror()
         {
             g_captureOn.store(g_values.captureEnabled);
             g_bountyChangeOn.store(g_values.bountyChange);
+            g_itemHighlight.store(g_values.itemHighlight);
         }
 
         // The keys the in-game Settings page may change (0.11.0), in the order they are written.
         constexpr const char* kPageKeys[] = { "bGroupHeadings", "bShowReady", "iTextScale", "bFullscreen", "bOpenOnMap", "bNotifyArrive", "bNotifyLeave", "bNotifyNearby", "bNotifyUpdates",
             "bNearbyIncludeMisc", "iNearbyRadius", "iNearbyCooldown", "iBoxStyle", "iBoxPosition", "iBoxSeconds", "iBoxScale",
             "iMaxBoxes", "iMinBoxSeconds", "bCaptureEnabled", "iLineSeconds", "iTheme",
-            "bNotifyBountyArrive", "bNotifyBountyChange", "iOverMenuStyle", "bMergeSame", "bGroupTimers", "iBountySeconds", "bLongNoteTime" };
+            "bNotifyBountyArrive", "bNotifyBountyChange", "iOverMenuStyle", "bMergeSame", "bGroupTimers", "iBountySeconds", "bLongNoteTime",
+            "bRememberSearch", "bEscClears", "bKeyDismiss", "iDismissKey", "iDismissMod", "iDismissPadHold", "iDismissPadPress",
+            "bWasdMoves", "iItemHighlight",  // 1.7.0-test8
+            "bInterceptJournalKey", "iHotkey" };  // 1.7.0-test3: the open key rows ("Match vanilla keybind for journal", "Open key")
         // 1.5.0 R2: still read from a player's file written by the 1.5.0 test build (bBoxesOverMenus 0 -> style 1, 1 -> 2);
-        // never written again.
-        constexpr const char* kLegacyPageKeys[] = { "bBoxesOverMenus" };
+        // never written again. 1.7.0-test2: iDismissPadButton from 1.7.0-test1 (1 = LS + RS click -> hold LS, press RS).
+        // 1.7.0-test3: bShiftDismiss from test2 is bKeyDismiss.
+        constexpr const char* kLegacyPageKeys[] = { "bBoxesOverMenus", "iDismissPadButton", "bShiftDismiss" };
+        constexpr long        kPadButtonIds = 16;  // InputHook kPadButtons: ids 0..15, fixed for good
 
         // 1.2.0: the colour preset ids (boxes.js PRESETS; ids are fixed for good). Anything else falls back to 0, Thalmor.
         constexpr long kThemeIds = 29;
@@ -50,12 +61,16 @@ namespace QSO::Settings
             return a_s;
         }
 
-        // Accepts decimal or 0x-prefixed hex (scan codes are usually written in hex).
+        // Accepts decimal or 0x-prefixed hex (scan codes are usually written in hex). 1.7.0-test7: never octal ("08" = 8,
+        // "010" = 10; stol's base 0 refused the first and read the second as 8).
         bool ParseInt(const std::string& a_text, long& a_out)
         {
             try {
                 std::size_t used = 0;
-                a_out = std::stol(a_text, &used, 0);
+                const auto  digits = a_text.find_first_not_of("+-");
+                const bool  hex = digits != std::string::npos && digits + 1 < a_text.size() && a_text[digits] == '0' &&
+                                 (a_text[digits + 1] == 'x' || a_text[digits + 1] == 'X');
+                a_out = std::stol(a_text, &used, hex ? 16 : 10);
                 return used == a_text.size();
             } catch (...) {
                 return false;
@@ -97,6 +112,32 @@ namespace QSO::Settings
                 a_v.showCompleted = a_value != 0;
             } else if (a_key == "bremembersearch") {
                 a_v.rememberSearch = a_value != 0;
+            } else if (a_key == "bescclears") {
+                a_v.escClears = a_value != 0;
+            } else if (a_key == "bwasdmoves") {
+                a_v.wasdMoves = a_value != 0;
+            } else if (a_key == "iitemhighlight") {
+                a_v.itemHighlight = Clamp(a_value, 0, 2);
+            } else if (a_key == "idismisspadbutton") {
+                // 1.7.0-test1 (and its INI): 1 = LS + RS click; 2-4 were single buttons, removed in test2 (they took a
+                // game function away, user 2026-12-10): read as None.
+                a_v.padHold = a_value == 1 ? 1 : 0;
+                a_v.padPress = a_value == 1 ? 2 : 0;
+                if (a_value > 1) {
+                    logger::info("Settings: iDismissPadButton={} was a single-button choice of 1.7.0-test1; single buttons are gone, "
+                                 "so the controller combo starts at None (pick a hold and a press button on the Settings page).", a_value);
+                }
+            } else if (a_key == "idismisspadhold") {
+                a_v.padHold = a_value >= 0 && a_value < kPadButtonIds ? static_cast<int>(a_value) : 0;
+            } else if (a_key == "idismisspadpress") {
+                a_v.padPress = a_value >= 0 && a_value < kPadButtonIds ? static_cast<int>(a_value) : 0;
+            } else if (a_key == "bshiftdismiss" || a_key == "bkeydismiss") {
+                a_v.keyDismiss = a_value != 0;
+            } else if (a_key == "idismisskey") {
+                // 0 = the open key; Esc (0x01) is never a close key
+                a_v.dismissKey = a_value > 1 && a_value < 0x100 ? static_cast<std::uint32_t>(a_value) : 0;
+            } else if (a_key == "idismissmod") {
+                a_v.dismissMod = a_value >= 0 && a_value <= 3 ? static_cast<int>(a_value) : 1;
             } else if (a_key == "imaxobjectives") {
                 a_v.maxObjectives = Clamp(a_value, 1, 10);
             } else if (a_key == "bnotifyarrive") {
@@ -185,6 +226,26 @@ namespace QSO::Settings
                     a_v.lastCrashSeen = Trim(line.substr(eq + 1));
                     continue;
                 }
+                // 1.7.0-test2: the clash check's and the update notices' state (player's file only; not choices).
+                if (a_pageKeysOnly && eq != std::string::npos && (section == "clash check" || section == "update notices")) {
+                    const auto k = Lower(Trim(line.substr(0, eq)));
+                    const auto v = Trim(line.substr(eq + 1));
+                    long       n = 0;
+                    if (k == "sshown") {
+                        a_v.noticesShown = v;
+                    } else if (k == "sclashwith") {
+                        a_v.clashWith = v;
+                    } else if (k == "icheckedkey" && ParseInt(v, n)) {
+                        // test3: modifier * 0x100 + key. test2 wrote the bare key: read as never checked, so the check runs
+                        // once more (test2 cut 2 letters off the mod's name in sClashWith; this writes it again)
+                        a_v.clashCheckedCombo = n >= 0x100 && n < 0x400 ? static_cast<int>(n) : -1;
+                    } else if ((k == "bshiftoffbycheck" || k == "bkeyoffbycheck") && ParseInt(v, n)) {
+                        a_v.keyOffByCheck = n != 0;
+                    } else {
+                        logger::warn("Settings: {} line {} ignored ('{}').", a_path.filename().string(), lineNo, line);
+                    }
+                    continue;
+                }
                 if (eq == std::string::npos || !ParseInt(Trim(line.substr(eq + 1)), value)) {
                     logger::warn("Settings: {} line {} ignored ('{}').", a_path.filename().string(), lineNo, line);
                     continue;
@@ -244,6 +305,17 @@ namespace QSO::Settings
             if (a_key == "iTheme") return a_v.theme;
             if (a_key == "bNotifyBountyArrive") return a_v.bountyArrive;
             if (a_key == "bNotifyBountyChange") return a_v.bountyChange;
+            if (a_key == "bRememberSearch") return a_v.rememberSearch;
+            if (a_key == "bEscClears") return a_v.escClears;
+            if (a_key == "bWasdMoves") return a_v.wasdMoves;
+            if (a_key == "iItemHighlight") return a_v.itemHighlight;
+            if (a_key == "bKeyDismiss") return a_v.keyDismiss;
+            if (a_key == "iDismissKey") return static_cast<int>(a_v.dismissKey);
+            if (a_key == "iDismissMod") return a_v.dismissMod;
+            if (a_key == "bInterceptJournalKey") return a_v.interceptJournalKey;
+            if (a_key == "iHotkey") return static_cast<int>(a_v.hotkey);
+            if (a_key == "iDismissPadHold") return a_v.padHold;
+            if (a_key == "iDismissPadPress") return a_v.padPress;
             return 0;
         }
 
@@ -255,7 +327,8 @@ namespace QSO::Settings
                 return;
             }
             std::error_code ec;
-            if (!g_userPageKeys && g_values.lastCrashSeen.empty()) {  // 1.6.0: nothing to keep
+            const bool clashState = g_values.clashCheckedCombo >= 0 || g_values.keyOffByCheck || !g_values.clashWith.empty();
+            if (!g_userPageKeys && g_values.lastCrashSeen.empty() && !clashState && g_values.noticesShown.empty()) {  // 1.6.0: nothing to keep
                 std::filesystem::remove(path, ec);
                 return;
             }
@@ -277,6 +350,19 @@ namespace QSO::Settings
             if (!g_values.lastCrashSeen.empty()) {
                 out << "[Bug report]\nsLastCrashSeen=" << g_values.lastCrashSeen << '\n';
             }
+            // 1.7.0: the close key clash check (runs again when the close combo changes; iCheckedKey = modifier * 0x100 +
+            // scan code) and the update notices already shown (each shows once).
+            if (clashState) {
+                out << "[Clash check]\n"
+                    << std::format("iCheckedKey=0x{:03X}\n", g_values.clashCheckedCombo < 0 ? 0 : g_values.clashCheckedCombo)
+                    << "bKeyOffByCheck=" << (g_values.keyOffByCheck ? 1 : 0) << '\n';
+                if (!g_values.clashWith.empty()) {
+                    out << "sClashWith=" << g_values.clashWith << '\n';
+                }
+            }
+            if (!g_values.noticesShown.empty()) {
+                out << "[Update notices]\nsShown=" << g_values.noticesShown << '\n';
+            }
             out.close();
             std::filesystem::rename(temp, path, ec);
             if (ec) {
@@ -287,12 +373,12 @@ namespace QSO::Settings
         void LogValues(const char* a_when)
         {
             const auto& v = g_values;
-            logger::info("Settings ({}): bInterceptJournalKey={} bOpenOnMap={} bGroupHeadings={} bShowReady={} iTextScale={} bFullscreen={} iHotkey=0x{:02X} bShowCompleted={} bRememberSearch={} "
+            logger::info("Settings ({}): bInterceptJournalKey={} bOpenOnMap={} bGroupHeadings={} bShowReady={} iTextScale={} bFullscreen={} iHotkey=0x{:02X} bShowCompleted={} bRememberSearch={} bEscClears={} bWasdMoves={} iItemHighlight={} bKeyDismiss={} iDismissKey=0x{:02X} iDismissMod={} iDismissPadHold={} iDismissPadPress={} "
                          "iMaxObjectives={} bNotifyArrive={} bNotifyLeave={} bNotifyNearby={} iNearbyRadius={} "
                          "bNearbyIncludeMisc={} iNearbyCooldown={} bNotifyUpdates={} iBoxStyle={} iBoxPosition={} "
                          "iBoxSeconds={} iBoxScale={} iMaxBoxes={} iMinBoxSeconds={} iOverMenuStyle={} bMergeSame={} bGroupTimers={} iBountySeconds={} bLongNoteTime={} [Capture] bEnabled={} bCaptureVerbose={} iLineSeconds={} [Look] iTheme={} "
                          "[Crime] bNotifyBountyArrive={} bNotifyBountyChange={} iBountyCostLogMinutes={}",
-                a_when, v.interceptJournalKey, v.openOnMap, v.groupHeadings, v.showReady, v.textScale, v.fullscreen, v.hotkey, v.showCompleted, v.rememberSearch, v.maxObjectives, v.notifyArrive,
+                a_when, v.interceptJournalKey, v.openOnMap, v.groupHeadings, v.showReady, v.textScale, v.fullscreen, v.hotkey, v.showCompleted, v.rememberSearch, v.escClears, v.wasdMoves, v.itemHighlight, v.keyDismiss, v.dismissKey, v.dismissMod, v.padHold, v.padPress, v.maxObjectives, v.notifyArrive,
                 v.notifyLeave, v.notifyNear, v.nearbyRadius, v.nearbyMisc, v.nearbyCooldown, v.notifyUpdates, v.boxStyle,
                 v.boxPosition, v.boxSeconds, v.boxScale, v.maxBoxes, v.minBoxSeconds, v.overMenuStyle, v.mergeSame, v.groupTimers, v.bountySeconds, v.longNoteTime, v.captureEnabled, v.captureVerbose, v.lineSeconds, v.theme,
                 v.bountyArrive, v.bountyChange, v.bountyLogMinutes);
@@ -306,6 +392,14 @@ namespace QSO::Settings
         if (const auto user = UserFile(); !user.empty() && std::filesystem::exists(user)) {
             g_userPageKeys = ReadFile(user, g_values, true) > 0;
         }
+        // 1.7.0-test6 (user 2026-12-10, Q10): the clash check only warns now. A close key an earlier test build switched
+        // off by itself is on again (bKeyOffByCheck is dropped from the file at the next write).
+        if (g_values.keyOffByCheck) {
+            g_values.keyOffByCheck = false;
+            g_values.keyDismiss = true;
+            logger::info("Settings: the keyboard close key is on again: an earlier test build's clash check had switched it "
+                         "off ({}); the check only warns now.", g_values.clashWith.empty() ? "?" : g_values.clashWith);
+        }
         Mirror();
         LogValues("loaded");
         if (!g_values.interceptJournalKey && g_values.hotkey == 0) {
@@ -316,6 +410,8 @@ namespace QSO::Settings
     const Values& Get() { return g_values; }
     bool          CaptureOn() noexcept { return g_captureOn.load(); }
     bool          BountyChangeOn() noexcept { return g_bountyChangeOn.load(); }
+    int           ItemHighlightMode() noexcept { return g_itemHighlight.load(); }
+    void          SetQuickLoot(const char* a_path) noexcept { g_quickLoot = a_path; }
 
     int ApplyFromPage(const std::string& a_text)
     {
@@ -337,9 +433,21 @@ namespace QSO::Settings
             }
             if (ApplyKey(g_values, key, value)) {
                 ++taken;
+                if (key == "bkeydismiss" && g_values.keyOffByCheck) {
+                    g_values.keyOffByCheck = false;  // 1.7.0-test2: the player's own choice now
+                    logger::info("Settings: the keyboard close key switched {} on the Settings page (was off by the clash check).",
+                        g_values.keyDismiss ? "ON" : "off");
+                }
             }
         }
         if (taken) {
+            // 1.7.0-test3: never leave nothing to open the overlay with (the page sets iHotkey when it turns matching
+            // off; this only guards a page or hook that did not)
+            if (!g_values.interceptJournalKey && g_values.hotkey == 0) {
+                g_values.interceptJournalKey = true;
+                logger::warn("Settings: bInterceptJournalKey=0 with no iHotkey would leave nothing to open the overlay; "
+                             "it stays on the game's Journal key.");
+            }
             g_userPageKeys = true;
             const bool wasOn = g_captureOn.load();
             Mirror();
@@ -349,19 +457,30 @@ namespace QSO::Settings
             }
             WriteUserFile();
             LogValues("Settings page");
+            if (g_onChanged) {
+                g_onChanged();
+            }
         }
         return taken;
     }
 
     void ResetToIni()
     {
-        const auto crash = g_values.lastCrashSeen;
+        const auto keep = g_values;
         g_values = g_fromIni;
-        g_values.lastCrashSeen = crash;  // 1.6.0: not a choice; the crash notice still shows once per crash
+        g_values.lastCrashSeen = keep.lastCrashSeen;  // 1.6.0: not a choice; the crash notice still shows once per crash
+        // 1.7.0-test2: not choices either: the clash check's result and the notices already shown.
+        g_values.clashCheckedCombo = keep.clashCheckedCombo;
+        g_values.keyOffByCheck = false;  // 1.7.0-test6: the clash check never switches the key off
+        g_values.clashWith = keep.clashWith;
+        g_values.noticesShown = keep.noticesShown;
         g_userPageKeys = false;
         Mirror();
         WriteUserFile();  // removes the file, or keeps only its [Bug report] section
         LogValues("reset to the INI");
+        if (g_onChanged) {
+            g_onChanged();  // 1.7.0-test3: the INI's keys may differ: check them
+        }
     }
 
     void SetLastCrashSeen(const std::string& a_file)
@@ -373,7 +492,50 @@ namespace QSO::Settings
         WriteUserFile();
     }
 
+    void SetOnChanged(void (*a_fn)()) { g_onChanged = a_fn; }
+
+    void SetClashResult(int a_combo, bool a_clash, const std::string& a_with)
+    {
+        std::string with = a_with;
+        std::ranges::replace_if(with, [](char c) { return c == ';' || c == '#' || c == '\r' || c == '\n'; }, ' ');
+        g_values.clashCheckedCombo = a_combo;
+        g_values.clashWith = a_clash ? with : std::string();
+        // 1.7.0-test6 (user 2026-12-10, Q10: "let's just give a warning"): a clash is only reported (notice + page note);
+        // the close key stays as the player set it.
+        if (g_values.keyOffByCheck) {
+            g_values.keyOffByCheck = false;
+            g_values.keyDismiss = true;
+        }
+        WriteUserFile();
+        LogValues("clash check");
+    }
+
+    bool NoticeShown(const std::string& a_id)
+    {
+        const auto& list = g_values.noticesShown;
+        std::size_t at = 0;
+        while (at <= list.size()) {
+            const auto end = std::min(list.find(',', at), list.size());
+            if (Trim(list.substr(at, end - at)) == a_id) {
+                return true;
+            }
+            at = end + 1;
+        }
+        return false;
+    }
+
+    void MarkNoticeShown(const std::string& a_id)
+    {
+        if (a_id.empty() || a_id.find_first_of(",;#\r\n") != std::string::npos || NoticeShown(a_id)) {
+            return;
+        }
+        g_values.noticesShown += (g_values.noticesShown.empty() ? "" : ",") + a_id;
+        WriteUserFile();
+    }
+
+
     std::filesystem::path UserFilePath() { return UserFile(); }
+
 
     std::string PageJson()
     {
@@ -383,6 +545,17 @@ namespace QSO::Settings
             out += std::format(R"({}"{}":{})", first ? "" : ",", k, ValueOf(g_values, k));
             first = false;
         }
+        // 1.7.0-test2: what the close key clash check found ("" = nothing), for the Boxes tab's hint. Not a setting.
+        std::string with;
+        for (const char c : g_values.clashWith) {
+            if (c == '"' || c == '\\') {
+                with += '\\';
+            }
+            with += static_cast<unsigned char>(c) < 0x20 ? ' ' : c;
+        }
+        out += std::format(R"(,"sClashWith":"{}","bKeyOffByCheck":{},"iClashCombo":{})", with, g_values.keyOffByCheck ? 1 : 0,
+            g_values.clashCheckedCombo);
+        out += std::format(R"(,"sQuickLoot":"{}")", g_quickLoot.load());  // 1.7.0-test11: for "Mark quest items"
         return out + "}";
     }
 }

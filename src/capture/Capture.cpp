@@ -47,7 +47,6 @@ namespace
         kVtable
     };
     std::atomic<Path> g_path{ Path::kNone };
-    std::uint32_t     g_mainThread = 0;
     // 1.6.1 rc2: the hook is written at kInputLoaded (rule R1: the HUD's own threads run this call once lines show) and
     // passes every line to the game untouched until SetReady() opens this gate, last in kDataLoaded, once the page exists.
     SolCitrinInput::Gate g_gate;
@@ -380,10 +379,11 @@ namespace
         }
 
         const auto e = Escape(a_text);
-        const auto thread = REX::W32::GetCurrentThreadId();
+        const auto  thread = REX::W32::GetCurrentThreadId();
+        const auto* main = RE::Main::GetSingleton();
         logger::info("Capture: #{} path={} gap={}ms thread={} bytes={} enc={}{} text=\"{}\" -> {}", seq,
             a_path == Path::kCallsite ? "callsite" : "vtable", gapMs,
-            thread == g_mainThread ? "main" : std::format("OTHER({})", thread), e.bytes,
+            main && thread == main->threadID ? "main" : std::format("OTHER({})", thread), e.bytes,
             !e.highBytes ? "ascii" : e.validUtf8 ? "utf8" : "NOT-utf8(cp1252?)", a_note ? a_note : "", e.text, FateName(fate));
 
         // 0.17.0: every line the hook sees, shown or not (1.3.2: without the icon spans, which would read as a letter).
@@ -543,9 +543,8 @@ namespace QSO::Capture
 
     void Install()
     {
-        g_mainThread = REX::W32::GetCurrentThreadId();
         const auto version = REL::Module::get().version();
-        logger::info("Capture: kInputLoaded (main thread {}): checking the ShowMessage call site on {}:", g_mainThread, version.string());
+        logger::info("Capture: kInputLoaded: checking the ShowMessage call site on {}:", version.string());
 
         const auto c = CheckSite(true);
         if (c.Ok()) {

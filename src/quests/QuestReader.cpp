@@ -16,7 +16,71 @@ namespace QSO::Quests
 {
     namespace
     {
-        constexpr std::uint32_t kMaxInstances = 8192;
+        constexpr std::uint32_t kMaxInstances = 65536;  // sanity cap only; the copy is sized from the real array (test7)
+
+        // 1.7.0-test7 (outside review R3): every game function used here, looked up once. Neither REL::ID nor
+        // REL::Relocation / RELOCATION_ID: both end the game (report_and_fail) when an ID is missing from the Address
+        // Library. 0 = missing on this game version; only what needs that function is off then.
+        struct Addresses
+        {
+            std::uintptr_t objectiveText = 0;
+            std::uintptr_t fillTags = 0;
+            std::uintptr_t journalText = 0;
+            std::uintptr_t targetLookup = 0;  // these three together: where an objective's target is (AE only)
+            std::uintptr_t targetHelper = 0;
+            std::uintptr_t targetResolve = 0;
+            std::uintptr_t showOnMap = 0;
+
+            bool Targets() const { return targetLookup && targetHelper && targetResolve; }
+        };
+
+        Addresses ResolveAddresses()
+        {
+            Addresses  a;
+            const bool ae = REL::Module::IsAE();
+            struct Want
+            {
+                std::uint64_t   id;
+                std::uintptr_t* out;
+                const char*     off;  // what is off without it
+            };
+            const Want wants[] = {
+                { ae ? 23684u : 23229u, &a.objectiveText, "objective texts show without their filled-in names" },
+                { ae ? 23897u : 23429u, &a.fillTags, "quest names and notes show without their filled-in names" },
+                { ae ? 25078u : 24549u, &a.journalText, "no journal text in the details" },
+                { ae ? 40513u : 0u, &a.targetLookup, "no objective locations, distances, nearby messages or Show on map" },
+                { ae ? 53179u : 0u, &a.targetHelper, "no objective locations, distances, nearby messages or Show on map" },
+                { ae ? 25284u : 0u, &a.targetResolve, "no objective locations, distances, nearby messages or Show on map" },
+                { ae ? 53178u : 0u, &a.showOnMap, "no Show on map" },
+            };
+            const auto base = REL::Module::get().base();
+            {
+                const REL::Offset2ID ids;  // every (ID, offset) the loaded Address Library has; never fatal
+                for (const auto& m : ids) {
+                    for (const auto& w : wants) {
+                        if (w.id != 0 && m.id == w.id && m.offset != 0) {
+                            *w.out = base + static_cast<std::uintptr_t>(m.offset);
+                        }
+                    }
+                }
+            }
+            int found = 0;
+            for (const auto& w : wants) {
+                if (*w.out) {
+                    ++found;
+                } else if (w.id != 0) {
+                    logger::warn("Quest reader: Address Library ID {} is missing on this game version: {}.", w.id, w.off);
+                }
+            }
+            logger::info("Quest reader: {} of {} game functions found.", found, std::size(wants));
+            return a;
+        }
+
+        const Addresses& Game()
+        {
+            static const Addresses a = ResolveAddresses();
+            return a;
+        }
 
         // Game's own text substitution (fills <Alias=...>, <Global=...> etc.). Same IDs Compass Navigation
         // Overhaul uses on 1.6.
@@ -25,7 +89,11 @@ namespace QSO::Quests
         std::string ObjectiveText(const RE::BGSInstancedQuestObjective& a_instance)
         {
             using func_t = void (*)(const RE::BGSInstancedQuestObjective*, RE::BSString&);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(23229, 23684) };
+            const auto func = reinterpret_cast<func_t>(Game().objectiveText);
+            if (!func) {
+                const auto* raw = a_instance.Objective ? a_instance.Objective->displayText.c_str() : nullptr;
+                return raw ? raw : "";
+            }
             RE::BSString out;
             func(&a_instance, out);
             return out.c_str() ? out.c_str() : "";
@@ -35,7 +103,10 @@ namespace QSO::Quests
         std::string FillTags(const RE::TESQuest* a_quest, std::uint32_t a_instanceID, const char* a_text)
         {
             using func_t = void (*)(RE::BSString*, const RE::TESQuest*, std::uint32_t);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(23429, 23897) };
+            const auto func = reinterpret_cast<func_t>(Game().fillTags);
+            if (!func) {
+                return a_text ? a_text : "";
+            }
             RE::BSString text(a_text ? a_text : "");
             func(&text, a_quest, a_instanceID);
             return text.c_str() ? text.c_str() : "";
@@ -52,7 +123,10 @@ namespace QSO::Quests
         std::string JournalText(RE::TESQuest* a_quest, std::uint32_t a_instanceID)
         {
             using func_t = void (*)(RE::TESQuest*, RE::BSString&, std::uint32_t);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(24549, 25078) };
+            const auto func = reinterpret_cast<func_t>(Game().journalText);
+            if (!func) {
+                return {};
+            }
             RE::BSString out;
             func(a_quest, out, a_instanceID);
             return out.c_str() ? out.c_str() : "";
@@ -164,18 +238,17 @@ namespace QSO::Quests
             if (a_actualHandle) {
                 *a_actualHandle = 0;
             }
-            if (!REL::Module::IsAE() || a_instance.InstanceState != RE::QUEST_OBJECTIVE_STATE::kDisplayed) {
+            if (!Game().Targets() || a_instance.InstanceState != RE::QUEST_OBJECTIVE_STATE::kDisplayed) {
                 return 0;  // the journal only gives open (shown) objectives a target
             }
-            static const auto lookup = REL::ID(40513).address();
-            static const auto helper = REL::ID(53179).address();
-            static const auto resolve = REL::ID(25284).address();
-            const auto        player = RE::PlayerCharacter::GetSingleton();
-            const auto        target = player ? RawMapTarget(player, &a_instance, lookup, helper, resolve, &actual) : 0;
+            const auto& game = Game();
+            const auto  player = RE::PlayerCharacter::GetSingleton();
+            const auto  target =
+                player ? RawMapTarget(player, &a_instance, game.targetLookup, game.targetHelper, game.targetResolve, &actual) : 0;
             if (a_actualHandle) {
                 *a_actualHandle = actual;
             }
-            return target;
+            return game.showOnMap ? target : 0;  // without ShowTargetOnMap: the place is still known, no map button
         }
 
         // ---- Objective locations (0.9.0) ----------------------------------------------------------------------
@@ -496,6 +569,18 @@ namespace QSO::Quests
             std::uint32_t          state;
         };
 
+        // test7 (R2): the array's own size and capacity, under SEH. False = faulted.
+        bool InstanceCount(const RE::BSTArray<RE::BGSInstancedQuestObjective>* a_array, std::uint32_t* a_size, std::uint32_t* a_capacity)
+        {
+            __try {
+                *a_size = a_array->size();
+                *a_capacity = a_array->capacity();
+                return true;
+            } __except (1) {
+                return false;
+            }
+        }
+
         // Copies the player's objective array under SEH, so a wrong struct layout gives an error
         // code instead of a crash. No C++ objects with destructors may live in this function.
         int CopyInstances(const RE::BSTArray<RE::BGSInstancedQuestObjective>* a_array, RawInstance* a_out,
@@ -717,6 +802,50 @@ namespace QSO::Quests
         }
     }
 
+    namespace
+    {
+        // test7 (R2): the player's objective entries that point at a real quest objective (a_known). Unknown entries are
+        // never dereferenced: they are skipped and counted. Only when most entries are unknown is the whole list
+        // refused (then the layout is probably wrong, not the entry). Returns "" or the problem.
+        std::string KnownInstances(RE::PlayerCharacter* a_player, const std::unordered_set<const RE::BGSQuestObjective*>& a_known,
+            std::vector<RawInstance>& a_out)
+        {
+            a_out.clear();
+            const auto*   array = &a_player->GetPlayerRuntimeData().objectives;
+            std::uint32_t size = 0;
+            std::uint32_t capacity = 0;
+            if (!InstanceCount(array, &size, &capacity)) {
+                return "reading the player objective list faulted (layout mismatch?)";
+            }
+            if (size > capacity || size > kMaxInstances) {
+                return std::format("player objective list looks invalid (size {}, capacity {})", size, capacity);
+            }
+            a_out.resize(size);
+            const int copied = CopyInstances(array, a_out.data(), size, &size, &capacity);
+            if (copied < 0) {
+                a_out.clear();
+                return copied == -2 ? "reading the player objective list faulted (layout mismatch?)" :
+                                      std::format("player objective list looks invalid (size {}, capacity {})", size, capacity);
+            }
+            a_out.resize(static_cast<std::size_t>(copied));
+            const auto total = a_out.size();
+            const auto unknown = std::erase_if(a_out, [&](const RawInstance& r) { return !a_known.contains(r.objective); });
+            static std::size_t lastUnknown = 0;  // main thread; said again only when the number changes (read very often)
+            if (unknown != lastUnknown) {
+                lastUnknown = unknown;
+                logger::warn("Quest list: {} of {} player objective entries match no quest objective{}.", unknown, total,
+                    unknown == 0 ? " now" : unknown * 2 > total ? "; the list is refused" : "; skipped, the rest is used");
+            }
+            if (unknown * 2 > total) {
+                a_out.clear();
+                return std::format("{} of {} player objective entries do not match any quest objective (layout mismatch?)", unknown, total);
+            }
+            return {};
+        }
+    }
+
+    void Initialize() { Game(); }
+
     const char* TypeName(std::uint8_t a_type)
     {
         switch (a_type) {
@@ -805,27 +934,10 @@ namespace QSO::Quests
         std::size_t questCount = 0;
         const auto known = AllQuestObjectives(questCount);
 
-        std::vector<RawInstance> raw(kMaxInstances);
-        std::uint32_t            size = 0;
-        std::uint32_t            capacity = 0;
-        const int copied = CopyInstances(&player->GetPlayerRuntimeData().objectives, raw.data(), kMaxInstances, &size, &capacity);
-        if (copied < 0) {
-            snap.problem = copied == -2 ? "reading the player objective list faulted (layout mismatch?)" :
-                                          std::format("player objective list looks invalid (size {}, capacity {})", size, capacity);
-            return snap;
-        }
-        raw.resize(static_cast<std::size_t>(copied));
-
-        // Every entry must point at a real quest objective before anything dereferences it.
-        std::size_t unknown = 0;
-        for (const auto& r : raw) {
-            if (!known.contains(r.objective)) {
-                ++unknown;
-            }
-        }
-        if (unknown != 0) {
-            snap.problem = std::format("{} of {} player objective entries do not match any quest objective (layout mismatch?)",
-                unknown, raw.size());
+        // Only entries that point at a real quest objective are kept, before anything dereferences them.
+        std::vector<RawInstance> raw;
+        snap.problem = KnownInstances(player, known, raw);
+        if (!snap.problem.empty()) {
             return snap;
         }
         snap.playerListValid = true;
@@ -985,13 +1097,12 @@ namespace QSO::Quests
         }
         std::size_t questCount = 0;
         const auto  known = AllQuestObjectives(questCount);
-        std::vector<RawInstance> raw(kMaxInstances);
-        std::uint32_t            size = 0;
-        std::uint32_t            capacity = 0;
-        const int copied = CopyInstances(&player->GetPlayerRuntimeData().objectives, raw.data(), kMaxInstances, &size, &capacity);
-        for (int i = 0; i < copied; ++i) {
-            const auto& r = raw[static_cast<std::size_t>(i)];
-            if (!known.contains(r.objective) || !r.objective->ownerQuest || r.instanceID != a_instanceID ||
+        std::vector<RawInstance> raw;
+        if (!KnownInstances(player, known, raw).empty()) {
+            return 0;
+        }
+        for (const auto& r : raw) {
+            if (!r.objective->ownerQuest || r.instanceID != a_instanceID ||
                 r.objective->index != a_objectiveIndex || r.objective->ownerQuest->GetFormID() != a_questFormID) {
                 continue;
             }
@@ -1008,11 +1119,10 @@ namespace QSO::Quests
 
     bool ShowOnMap(std::uint32_t a_target)
     {
-        if (!REL::Module::IsAE() || a_target == 0) {
+        if (!Game().showOnMap || a_target == 0) {
             return false;
         }
-        static const auto show = REL::ID(53178).address();
-        return RawShowOnMap(a_target, show);
+        return RawShowOnMap(a_target, Game().showOnMap);
     }
 
     void DumpToLog(const Snapshot& a_snap, bool a_rows)
@@ -1182,7 +1292,17 @@ namespace QSO::Quests
             out += std::format(R"(,"tracked":{},"completed":{},"failed":{},"oldRun":{},"ready":{},"readyWhy":)", e.active, e.completed,
                 e.failed, e.oldRun, e.ready);
             AppendString(out, e.readyWhy);
-            out += R"(,"objectives":[)";
+            out += R"(,"needs":[)";  // 1.7.0-test11: "Jazbay Grapes 12/20"; only what QSNO is sure of
+            bool firstNeed = true;
+            for (const auto& n : e.needs) {
+                if (n.show && !n.name.empty()) {
+                    out += firstNeed ? R"({"n":)" : R"(,{"n":)";
+                    firstNeed = false;
+                    AppendString(out, n.name);
+                    out += std::format(R"(,"h":{},"q":{},"s":{}}})", n.have, n.need, n.still);
+                }
+            }
+            out += R"(],"objectives":[)";
             for (std::size_t k = 0; k < e.objectives.size(); ++k) {
                 out += std::format(R"({}{{"state":{},"index":{},"map":{},)", k ? "," : "", e.objectives[k].state,
                     e.objectives[k].index, e.objectives[k].mapTarget ? "true" : "false");

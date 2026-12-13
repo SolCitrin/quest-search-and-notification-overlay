@@ -7,6 +7,7 @@
 // From the plugin: window.qsoToast(json), window.qsoToastPause('1' | '0').
 // From overlay.js (if present): window.qsoBoxesPanel(true | false) while the J overlay is open / closed.
 // To the plugin:   window.qsoCommand('toasts:idle:<newest id>') once nothing is on screen or waiting; 'log:<text>' on errors.
+// 1.7.0-test10: a notice from another mod also has "ext" (its number): 'toasts:gone:<ext>' when its box leaves.
 // qsoToast json, quest box: {"id":3,"pos":1,"secs":8,"scale":100,"max":5,"kind":"arrive|leave|near|updated",
 //   "head":"Here in Whiterun","quest":"Hunt and Gather","line":"Bring venison to Anoriath","where":"...","more":0,"key":"J"}
 // qsoToast json, game line: {"id":4,"pos":1,"secs":6,"scale":100,"max":5,"box":"game","fold":false,"text":"<raw line>"}
@@ -265,6 +266,7 @@
     if (at === -1) return;
     boxes.splice(at, 1);
     if (b.timer) { clearTimeout(b.timer); b.timer = 0; }
+    if (b.data.ext) send('toasts:gone:' + b.data.ext);  // 1.7.0-test10: another mod's notice: the same one may show again
     b.el.classList.add('out');
     lastLeave = Date.now();
     leaving += 1;
@@ -315,7 +317,7 @@
 
   // Shows waiting boxes while there is room; while some still wait, the oldest box on screen is hurried.
   function pump() {
-    if (paused()) return;
+    if (paused()) {  return; }
     while (boxes.length < max && (waiting.length || folded)) {
       if (waiting.length) {
         addBox(waiting.shift());
@@ -332,6 +334,7 @@
     } else {
       boxes.forEach(startClock);  // the backlog is through: every box's own clock runs again
     }
+    
     checkIdle();
   }
 
@@ -403,7 +406,10 @@
     if (d.merge && mergeInto(d)) return;
     waiting.push(d);
     while (waiting.length > WAIT_CAP) {
-      var gone = waiting.shift();
+      var at = 0;  // 1.7.0-test10: a notice is never folded away (the plugin told its sender that it will show)
+      while (at < waiting.length && waiting[at].kind === 'notice') at += 1;
+      if (at === waiting.length) break;
+      var gone = waiting.splice(at, 1)[0];
       folded += 1;
     }
   }
@@ -451,6 +457,15 @@
 
   // 0.17.0: the Notifications tab (overlay.js) shows game lines with the same renderer.
   window.qsoRenderLine = renderLine;
+
+  // 1.7.0 Shift+J (or the controller's dismiss button): the oldest box on screen leaves now, one per press. Nothing
+  // happens while the boxes are paused (the J overlay or a menu holds them) or when no box is on screen.
+  window.qsoBoxDismiss = function () {
+    if (paused() || !boxes.length) return;
+    var b = boxes[0];
+    b.dismissed = true;
+    dismiss(b);
+  };
 
   window.qsoToastPause = function (flag) {
     pluginPaused = String(flag) === '1' || flag === true;

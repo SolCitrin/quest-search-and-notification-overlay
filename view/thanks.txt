@@ -1,0 +1,15 @@
+# Quest Search and Notification Overlay: the Settings page's Thank You tab reads this file.
+# Edit it with any text editor; no new DLL is needed. Lines starting with # are notes and are not shown.
+# [Intro] is the line at the top of the tab. The next two [sections] are the two lists, left and right; the words in
+# the brackets are the list's title. One entry per line: Name | what they did. A name with several lines is shown once.
+
+[Intro]
+Thank you to everyone who took the time to report a bug or suggest an idea. Every name here made QSNO better. Let me know if I forgot you so I can add you to the list, or if you'd like to be taken off of it.
+
+[Bug reports]
+Sasspiria | Found that misc quests tracked from QSNO did not show on the compass. Fixed in 1.3.2.
+Sasspiria | Found that J opened QSNO while typing in another mod's window. Fixed in 1.3.3.
+
+[Feature requests]
+EliasMrDarkness | Asked for bigger text: the Text size setting. Added in 1.5.0.
+Ma7ice | Asked for notification boxes over menus: the Over menu style setting. Added in 1.5.0.

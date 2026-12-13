@@ -69,7 +69,14 @@ namespace QSO::Nearby
         std::map<QuestKey, std::set<std::uint16_t>> g_baseline;
         bool                                        g_baselineValid = false;
         std::set<std::uint32_t>                     g_stageQuests;
-        std::uint32_t                               g_stageGeneration = 0;
+        std::uint32_t                               g_stageGeneration = 0;  // +1 at a game load: an older timer does nothing
+        // test7 (R4): one pending timer for all stage changes. The check runs 1.5 s after the last change, but at most 3 s
+        // after the first one it covers, so a mod that sets stages all the time cannot keep it away.
+        bool              g_stageTimer = false;
+        Clock::time_point g_stageDue{};
+        Clock::time_point g_stageLatest{};
+        constexpr auto    kStageQuiet = std::chrono::milliseconds(1500);
+        constexpr auto    kStageMax = std::chrono::milliseconds(3000);
 
         std::atomic<bool> g_checkQueued{ false };
 
@@ -418,14 +425,11 @@ namespace QSO::Nearby
             }
         }
 
-        // 0.11.0: runs 1.5 s after the last quest stage change (stage fragments set the new objectives in Papyrus,
+        // 0.11.0: runs 1.5 s after the last quest stage change, at most 3 s after the first (test7) (stage fragments set the new objectives in Papyrus,
         // shortly after the stage itself). A new open objective of a changed quest that is in this town or within the
         // radius gets an "Updated" box. Objectives that appeared some other way are taken into the baseline silently.
-        void UpdateCheck(std::uint32_t a_generation)
+        void UpdateCheck()
         {
-            if (a_generation != g_stageGeneration) {
-                return;  // another stage change came in; its own check runs later
-            }
             const auto changed = std::move(g_stageQuests);
             g_stageQuests.clear();
             const auto snap = Quests::Read(true);
@@ -489,6 +493,24 @@ namespace QSO::Nearby
             Notify(std::move(m));
         }
 
+        void StageTimer(std::uint32_t a_generation)
+        {
+            std::thread([a_generation, due = g_stageDue] {
+                std::this_thread::sleep_until(due);
+                SKSE::GetTaskInterface()->AddTask([a_generation] {
+                    if (a_generation != g_stageGeneration) {
+                        return;  // a game was loaded since
+                    }
+                    if (Clock::now() < g_stageDue) {
+                        StageTimer(a_generation);  // more changes came in: the same timer waits on
+                        return;
+                    }
+                    g_stageTimer = false;
+                    UpdateCheck();
+                });
+            }).detach();
+        }
+
         class StageSink : public RE::BSTEventSink<RE::TESQuestStageEvent>
         {
         public:
@@ -500,11 +522,15 @@ namespace QSO::Nearby
                 const auto formID = a_event->formID;
                 SKSE::GetTaskInterface()->AddTask([formID] {
                     g_stageQuests.insert(formID);
-                    const auto generation = ++g_stageGeneration;
-                    std::thread([generation] {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-                        SKSE::GetTaskInterface()->AddTask([generation] { UpdateCheck(generation); });
-                    }).detach();
+                    const auto now = Clock::now();
+                    if (!g_stageTimer) {
+                        g_stageLatest = now + kStageMax;
+                    }
+                    g_stageDue = std::min(now + kStageQuiet, g_stageLatest);
+                    if (!g_stageTimer) {
+                        g_stageTimer = true;
+                        StageTimer(g_stageGeneration);
+                    }
                 });
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -628,6 +654,7 @@ namespace QSO::Nearby
         g_baselineValid = false;
         g_stageQuests.clear();
         ++g_stageGeneration;
+        g_stageTimer = false;
         QueueCheck("game loaded");
     }
 

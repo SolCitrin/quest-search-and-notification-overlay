@@ -15,12 +15,39 @@ namespace QSO::Settings
         bool          openOnMap = true;  // 0.12.0: the same key opens the overlay on the world map too
         std::uint32_t hotkey = 0;  // DirectInput scan code, used only when interceptJournalKey is false; 0 = none
         bool          showCompleted = false;  // the Completed filter starts switched on
-        bool          rememberSearch = false;  // keep the search text and filters between opens
+        bool          rememberSearch = false;  // keep the search text and filters between opens (1.7.0: a Settings page row)
+        bool          escClears = true;        // 1.7.0 bEscClears: Esc / B in the search box clears the text first
+        // 1.7.0-test2: the controller's "close oldest box" combo, set by the player: hold iDismissPadHold, press
+        // iDismissPadPress (ids in InputHook's kPadButtons: 0 None, 1 LS click, 2 RS click, 3 LB, 4 RB, 5 LT, 6 RT, 7 Back,
+        // 8 A, 9 B, 10 X, 11 Y, 12-15 D-pad Up / Down / Left / Right). Off unless both are set and differ. test1's
+        // iDismissPadButton=1 (LS + RS click) is read as hold LS click + press RS click; its single buttons are gone.
+        int           padHold = 0;
+        int           padPress = 0;
+        // 1.7.0-test3: the keyboard's "close oldest box" key, set by the player with a press-to-bind button (test2 had a
+        // fixed Shift + the overlay key with bShiftDismiss, read as bKeyDismiss). bKeyDismiss on/off; iDismissKey = a
+        // DirectInput scan code, 0 = the overlay's open key (follows it when it changes); iDismissMod 0 none, 1 Shift,
+        // 2 Ctrl, 3 Alt. Default Shift + the open key. The open key alone is never a close key (InputHook::CloseCombo).
+        bool          keyDismiss = true;
+        std::uint32_t dismissKey = 0;
+        int           dismissMod = 1;
+        // 1.7.0-test2 clash check (section [Clash check] of the player's file only; ClashCheck.cpp): the close combo the
+        // check last ran for (test3: modifier * 0x100 + scan code, InputHook::CloseComboCode; -1 = never; test2's bare
+        // key reads as never), whether the check turned bKeyDismiss off (the player has not changed it on the
+        // page since), and what it found ("" = nothing).
+        int           clashCheckedCombo = -1;
+        bool          keyOffByCheck = false;
+        std::string   clashWith;
+        // 1.7.0-test2 update notices (section [Update notices] of the player's file only): ids already shown, comma list.
+        std::string   noticesShown;
         int           maxObjectives = 3;  // current objectives shown under each quest (1..10)
         bool          groupHeadings = true;  // 0.13.0: the list is grouped under quest-type headings (Main, Daedric, ...)
         bool          showReady = true;      // 1.4.0 bShowReady: READY tag + Ready tab ("Ready to turn in")
         int           textScale = 100;       // 1.5.0 iTextScale: the J overlay's text size in percent, 70..200 (1.6.0: was 100..200; boxes: iBoxScale)
         bool          fullscreen = false;    // 1.5.0 bFullscreen: the J overlay fills the whole screen
+        bool          wasdMoves = true;      // 1.7.0 bWasdMoves: W A S D move like the arrow keys outside the search box
+        // 1.7.0 iItemHighlight: items an open quest asks for get a coloured bar in the inventory, container, barter and
+        // gift menus (SkyUI) and a coloured name in QuickLoot IE. 0 = off, 1 = the menus, 2 = the menus and QuickLoot IE
+        int           itemHighlight = 2;
         // Nearby quests (0.10.0)
         bool          notifyArrive = true;   // "2 quests here in Riften" when you enter a town / dungeon with work there
         bool          notifyLeave = true;    // "Leaving Riften: 2 objectives still here (...)" when you leave it
@@ -66,6 +93,8 @@ namespace QSO::Settings
     const Values& Get();
     // Any thread (the capture hook runs on the HUD's thread): bCaptureEnabled right now.
     bool CaptureOn() noexcept;
+    // Any thread (QuickLoot IE's callbacks): iItemHighlight right now.
+    int ItemHighlightMode() noexcept;
     // Any thread (the capture hook): bNotifyBountyChange right now (the game's own bounty line is replaced then).
     bool BountyChangeOn() noexcept;
 
@@ -81,6 +110,19 @@ namespace QSO::Settings
     // file). Writes only that section when the player never changed a setting on the page (the INI keeps ruling then).
     // Main thread.
     void SetLastCrashSeen(const std::string& a_file);
+    // 1.7.0 clash check (ClashCheck.cpp), main thread. a_combo = the close combo that was checked (CloseComboCode).
+    // a_clash: something else uses that combo (a_with names it): bKeyDismiss goes off (remembered as "off by the check"
+    // until the player changes it on the Settings page). No clash: a previous "off by the check" is undone. Writes the
+    // [Clash check] section of the player's file.
+    void SetClashResult(int a_combo, bool a_clash, const std::string& a_with);
+    void SetOnChanged(void (*a_fn)());
+    // 1.7.0-test11, any thread: how item names are coloured in QuickLoot IE ("none", "api", "window", "unsupported"), for the
+    // Settings page's help text. Not a setting. a_path must live forever (a literal).
+    void SetQuickLoot(const char* a_path) noexcept;
+    // 1.7.0-test2 update notices: shown once per id (the [Update notices] section of the player's file). Main thread.
+    bool NoticeShown(const std::string& a_id);
+    void MarkNoticeShown(const std::string& a_id);
     // The path of the player's settings file (QuestSearchOverlay_Settings.ini in My Games/.../SKSE), empty if unknown.
     std::filesystem::path UserFilePath();
+
 }

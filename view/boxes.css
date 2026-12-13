@@ -86,3 +86,18 @@ html {
 .b-count-end { float: right; margin-left: 0.6em; }
 /* 1.5.0 R3: on the heading line the count keeps its lower-case "x" (the heading is upper case) and reads a bit bigger */
 .b-kind .b-count { text-transform: none; letter-spacing: 0.04em; font-size: 1.2em; }
+
+/* 1.7.0-test2 update notices ("kind":"notice"): one-time messages about QSNO itself. Fixed colours, the same in every
+   preset, on purpose: a vivid purple (#8e24aa, hue 287, 67 % bright) that no preset uses (every preset background is
+   at most 26 % bright, and no preset colour sits between hue 255 and 325 with any real saturation), so the player
+   notices it. White text 7.0:1, the pale yellow heading and frame #ffe680 5.7:1 on it. */
+.box.kind-notice { background: #8e24aa; border-color: #ffe680; border-left: 3px solid #ffe680; }
+.toasts.pos-1 .box.kind-notice, .toasts.pos-3 .box.kind-notice, .toasts.pos-5 .box.kind-notice { border-left: 1px solid #ffe680; border-right: 3px solid #ffe680; }
+.box.kind-notice .b-head { color: #ffe680; }
+/* 1.7.0-test10: other mods write these too (QSNO_ShowNotice): up to 300 + 150 characters, shown whole, long words broken */
+.box.kind-notice:not(.pre):not(.out) { max-height: 30em; }
+.box.kind-notice .b-kind, .box.kind-notice .b-quest, .box.kind-notice .b-line { overflow-wrap: anywhere; min-width: 0; }
+.box.kind-notice .b-quest { color: #ffffff; font-weight: bold; }
+.box.kind-notice .b-line { color: #ffffff; }
+.box.kind-notice .b-line::before { color: #ffe680; }
+.box.kind-notice .b-count { color: #ffe680; }

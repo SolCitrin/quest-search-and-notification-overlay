@@ -1,5 +1,6 @@
 #include "Overlay.h"
 #include "InputHook.h"
+#include "ItemHighlight.h"
 #include "Nearby.h"
 #include "Pins.h"
 #include "QuestReader.h"
@@ -10,11 +11,15 @@
 #include "Boxes.h"
 #include "View.h"
 
+#include <fstream>
+#include <iterator>
+
 namespace QSO::Overlay
 {
     namespace
     {
         std::atomic<bool>     open{ false };
+        std::atomic<bool>     itemList{ false };  // 1.7.0-test9: what is open is an item's quest list (OpenForItem)
         std::atomic<unsigned> blocked{ 0 };
         std::uint32_t         loadId = 0;  // bumped on every save load / new game
 
@@ -47,6 +52,9 @@ namespace QSO::Overlay
                     logger::info("Track call finished for {:08X}: asked {}, quest is now {} (overlay {}).", id,
                         want ? "track" : "untrack", now ? "TRACKED" : "not tracked", open.load() ? "still open" : "closed");
                     Refresh();
+                    if (!open.load()) {
+                        ItemHighlight::OnQuestsChanged("tracking changed");  // the item's list closed before this call ended
+                    }
                 });
             }
             void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
@@ -274,9 +282,30 @@ namespace QSO::Overlay
         }
 
         // The quests part's commands (core View handles toasts:idle, log: and settings:). Main thread.
+        // 1.7.0 Thank You tab: the names and lines live in thanks.txt beside the page, so adding a name needs no DLL
+        // build. Read at every request (a few hundred bytes); the page parses it. Missing file = empty text.
+        void SendThanks()
+        {
+            std::ifstream in("Data/PrismaUI/views/QuestSearchOverlay/thanks.txt", std::ios::binary);
+            std::string   text;
+            if (in) {
+                text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                if (text.size() > 64 * 1024) {
+                    text.resize(64 * 1024);
+                }
+            } else {
+                logger::warn("Thank You tab: thanks.txt not found beside the page.");
+            }
+            View::Call("qsoThanks", Quests::JsonString(text));
+        }
+
         bool OnCommand(const std::string& text)
         {
-            if (text == "toasttest") {
+            if (itemList.load() && (text == "toasttest" || text.starts_with("map:") || text.starts_with("gamemenu:"))) {
+                // 1.7.0-test9: over an item menu the map and the game's journal cannot open (the page offers none of these).
+                logger::info("Item list: '{}' ignored, it does not work over an item menu.", text);
+                View::Call("qsoNotice", "Not possible from here: close your items first.");
+            } else if (text == "toasttest") {
                 TestToasts();
             } else if (text == "close" || text.starts_with("close:")) {
                 const auto why = text.size() > 6 ? text.substr(6) : std::string();
@@ -292,6 +321,10 @@ namespace QSO::Overlay
                 UntrackAll();
             } else if (BugReport::OnCommand(text)) {
                 // 1.6.0: "bugreport", "openfolder:<reports|logs|github>" (Settings > Help > Bug report)
+            } else if (text == "bind:on" || text == "bind:off") {
+                InputHook::SetBindWait(text == "bind:on");  // 1.7.0-test4: the page's press-to-bind waits for a key
+            } else if (text == "thanks") {
+                SendThanks();  // 1.7.0: the Thank You tab asks when it opens
             } else if (text == "refresh") {
                 Refresh();  // 1.4.0: the page switched bShowReady on: READY needs a fresh read
             } else if (text == "gamemenu:system" || text == "gamemenu:stats") {
@@ -319,6 +352,8 @@ namespace QSO::Overlay
 
     bool IsOpen() noexcept { return open.load(); }
 
+    bool ItemListOpen() noexcept { return itemList.load(); }
+
     void OnGameLoaded()
     {
         ++loadId;
@@ -327,7 +362,8 @@ namespace QSO::Overlay
 
     void CountBlocked(unsigned a_events) noexcept { blocked += a_events; }
 
-    void Open(bool a_byPad, const char* a_why)
+    // a_item: "" = a normal opening, else the page's "item" member (OpenForItem).
+    static void DoOpen(bool a_byPad, const char* a_why, const std::string& a_item)
     {
         static bool firstDump = true;
         const auto  snapshot = Quests::Read();
@@ -349,10 +385,12 @@ namespace QSO::Overlay
             return;
         }
         blocked.store(0);
+        itemList.store(!a_item.empty());
         open.store(true);  // set before Focus so no keystroke slips through between the two
         Boxes::SetPanelOpen(true);  // shows the view and holds the boxes
         if (!View::Focus()) {
             open.store(false);
+            itemList.store(false);
             Boxes::SetPanelOpen(false);
             logger::error("PrismaUI refused focus; overlay closed again.");
             return;
@@ -360,15 +398,32 @@ namespace QSO::Overlay
         // {"build":..,"journalKey":<DirectInput scan code>,"list":{"valid":..,"problem":..,"quests":[...]}}
         const auto& opt = Settings::Get();
         const auto  data = std::format(
-            R"({{"build":"{}","loadId":{},"journalKey":{},"options":{{"showCompleted":{},"rememberSearch":{},"maxObjectives":{}}},"settings":{},"captureHooked":{},"b612":{},"pins":{},"hidden":{},"pad":{},"gameMenu":{},"report":{},"crashNotice":{},"list":{}}})",
-            QSO_VERSION_STRING, loadId, InputHook::CurrentJournalKey(), opt.showCompleted, opt.rememberSearch, opt.maxObjectives,
+            R"({{"build":"{}","loadId":{},"journalKey":{},"gameJournalKey":{},"options":{{"showCompleted":{},"rememberSearch":{},"maxObjectives":{}}},"settings":{},"captureHooked":{},"b612":{},"pins":{},"hidden":{},"pad":{},"gameMenu":{},"report":{},"crashNotice":{},{}"list":{}}})",
+            QSO_VERSION_STRING, loadId, InputHook::CurrentJournalKey(), InputHook::GameJournalKey(), opt.showCompleted, opt.rememberSearch, opt.maxObjectives,
             Settings::PageJson(), Boxes::CaptureHooked(), Boxes::B612Present(), Pins::Json(), Pins::HiddenJson(), a_byPad,
-            InputHook::GameMenuAvailable(), BugReport::PathsJson(), Quests::JsonString(BugReport::CrashNotice()),  // 1.6.0
+            InputHook::GameMenuAvailable(), BugReport::PathsJson(), Quests::JsonString(BugReport::CrashNotice()), a_item,  // 1.6.0
             Quests::ToJson(snapshot));
         View::Call("qsoOpened", data);
+        BugReport::OverlayShown(true);  // 1.7.0 (review S1): the click-back watch, also for a plain Alt+Tab
         logger::info("Overlay opened{} with {} quests ({} bytes of list data sent to the page).", a_byPad ? " by the gamepad" : "",
             snapshot.entries.size(), data.size());
         (void)a_why;
+    }
+
+    void Open(bool a_byPad, const char* a_why) { DoOpen(a_byPad, a_why, {}); }
+
+    void OpenForItem(bool a_byPad, const std::string& a_item, const std::vector<std::uint32_t>& a_quests)
+    {
+        if (open.load() || a_quests.empty()) {
+            return;
+        }
+        std::string ids;
+        for (const auto q : a_quests) {
+            ids += std::format("{}\"{:08X}\"", ids.empty() ? "" : ",", q);
+        }
+        logger::info("Item list: opening for '{}' ({} quest(s): {}) over {}.", a_item, a_quests.size(), ids,
+            ItemHighlight::KeyMenu() ? ItemHighlight::KeyMenu() : "no item menu");
+        DoOpen(a_byPad, nullptr, std::format(R"("item":{{"name":{},"quests":[{}]}},)", Quests::JsonString(a_item), ids));
     }
 
     void Escape()
@@ -385,15 +440,26 @@ namespace QSO::Overlay
         if (!open.load()) {
             return;
         }
+        const bool wasItemList = itemList.load();
+        if (wasItemList) {
+            InputHook::OnItemListClosing();  // before `open` drops: the closing key must not reach the item menu
+        }
         View::Call("qsoClosed", "");
         View::Unfocus();
         open.store(false);
+        itemList.store(false);
+        InputHook::OnOverlayClosed();  // 1.7.0-test4: press-to-bind ends; held modifiers are forgotten
+        BugReport::OverlayShown(false);
         Boxes::SetPanelOpen(false);  // hidden again unless boxes are waiting (they resume once the focus menu has closed)
         logger::info("Overlay closed ({}); {} keyboard input events (down + every held frame + up + typed character, not "
                      "presses) were kept from the game and other mods while it was open.",
             a_reason, blocked.load());
+        if (wasItemList) {
+            ItemHighlight::OnQuestsChanged("item list closed");  // tracking, pins and hides change the marks
+        }
         (void)a_why;
     }
 
     bool Toast(const std::string& a_fields) { return Boxes::PushQuest(a_fields); }
+
 }

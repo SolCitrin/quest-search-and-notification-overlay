@@ -29,14 +29,27 @@ namespace QSO::Boxes
     // 1.3.1, main thread: drops the WAITING quest boxes whose JSON starts with a_prefix (bounty boxes from a game that was
     // just left). Boxes already on screen stay. Returns how many were dropped.
     std::size_t DropHeldQuests(std::string_view a_prefix);
+    // 1.7.0-test10, main thread: a waiting quest box or notice whose JSON ends with a_end is held here (Notices.cpp).
+    bool Holds(std::string_view a_end);
 
     // The J overlay opened / closed (the view is shown while it is open; boxes wait).
     void SetPanelOpen(bool a_open);
     // 1.3.3: another mod holds the input (an ImGui window such as IED, Outfit Distributor or SKSE Menu Framework hands
     // the game an empty input list). Boxes wait as for a menu. Main thread (the input dispatch).
-    void SetOtherModHoldsInput(bool a_held);
+    void SetInputHeldElsewhere(bool a_held);
     // The page reported "nothing on screen or waiting" for box id a_id.
-    void OnIdle(std::uint64_t a_id);
+    // True = a_id is the newest box sent, so the page really has nothing left.
+    bool OnIdle(std::uint64_t a_id);
+
+    // 1.7.0 Shift+J (and the pad's dismiss button): asks the page to close the oldest box on screen. a_how names the input
+    // for the log. False = no box can be on screen now (nothing sent): the J overlay is open, boxes are held behind a
+    // menu, or the page reported nothing pending. The page itself ignores the call if no box is on screen.
+    bool DismissOldest(const char* a_how);
+    // 1.7.0-test3: a box may be on screen now (the same test as DismissOldest): a close key that is not the open key is
+    // taken from the game only then. Main thread.
+    bool AnyOnScreen();
+
+    std::string StateText();
 
     // The capture part installed its hook (kDataLoaded). With the hook in and bCaptureEnabled on, game lines become
     // boxes, and quest messages always use boxes too (the Style choice is greyed out on the Settings page).

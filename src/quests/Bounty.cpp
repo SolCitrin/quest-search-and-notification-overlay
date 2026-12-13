@@ -49,7 +49,7 @@ namespace QSO::Bounty
         bool               g_built = false;
         bool               g_baseline = true;   // next poll: take the values silently
         bool               g_loading = false;
-        bool               g_gameReady = false;
+        std::atomic<bool>  g_gameReady{ false };
 
         // Cause hints from TESTrackedStatsEvent (main thread).
         struct Hint
@@ -452,18 +452,21 @@ namespace QSO::Bounty
 
     void Pause(const char* a_why)
     {
-        const bool was = g_gameReady;
-        g_gameReady = false;
+        // The reading stops at once; the lists belong to the tasks (1.7.0-test12: SKSE's "a save is loading" message comes
+        // on the game's own thread, where a task could be using them at that moment).
+        const bool was = g_gameReady.exchange(false);
         g_linesLive = false;
-        for (auto& t : g_tracks) {
-            t.settling = false;  // a change seen while the world was unloading is not a real change
-        }
-        g_hint = {};
-        // 1.3.2: also the ones still waiting behind a loading screen in Nearby (not yet handed to Boxes).
-        const auto dropped = Boxes::DropHeldQuests(R"("kind":"bounty)") + Nearby::DropPending(R"("kind":"bounty)");
-        if (was || dropped) {
-            logger::info("Bounty: paused ({}): no reading until a save is loaded; {} waiting bounty box(es) dropped.", a_why, dropped);
-        }
+        SKSE::GetTaskInterface()->AddTask([was, a_why] {
+            for (auto& t : g_tracks) {
+                t.settling = false;  // a change seen while the world was unloading is not a real change
+            }
+            g_hint = {};
+            // 1.3.2: also the ones still waiting behind a loading screen in Nearby (not yet handed to Boxes).
+            const auto dropped = Boxes::DropHeldQuests(R"("kind":"bounty)") + Nearby::DropPending(R"("kind":"bounty)");
+            if (was || dropped) {
+                logger::info("Bounty: paused ({}): no reading until a save is loaded; {} waiting bounty box(es) dropped.", a_why, dropped);
+            }
+        });
     }
 
     void OnGameLoaded()

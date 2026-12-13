@@ -26,6 +26,10 @@ namespace QSO::BugReport
     // shown to the player only, never written into a report).
     std::string PathsJson();
 
+    // 1.7.0 (review S1): the overlay opened (true) or closed (false). The focus watch runs only while it is open, or after a
+    // Help button press until that press is settled.
+    void OverlayShown(bool a_open);
+
     // Page commands: "bugreport", "openfolder:reports", "openfolder:logs", "openfolder:github", "crashseen". Main thread. True =
     // handled. The answer goes to the page as qsoReport({"busy":bool,"text":"..."}).
     bool OnCommand(const std::string& a_text);

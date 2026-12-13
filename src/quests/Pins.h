@@ -18,4 +18,6 @@ namespace QSO::Pins
 
     // 0.14.0: a hidden quest is silent (no notification boxes, not counted as nearby). Any thread.
     bool IsHidden(RE::FormID a_quest);
+    // 1.7.0 (item highlight): a pinned quest's wanted items glow. Any thread.
+    bool IsPinned(RE::FormID a_quest);
 }

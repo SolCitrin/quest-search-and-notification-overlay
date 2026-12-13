@@ -22,7 +22,11 @@ namespace QSO::Boxes
         std::set<std::string> blockers;             // open menus that hold the boxes
         bool                  settling = false;     // the 2 s after a loading screen / fade
         bool                  inputHeld = false;    // 1.3.3: another mod holds the input (an ImGui window is open)
+        bool                  hookQuiet = false;
         std::uint32_t         settleGen = 0;
+        // 1.7.0-test12: everything above belongs to the SKSE tasks. The input thread asks AnyOnScreen() at a press of the
+        // close key: it reads this copy, never the menu list itself (a task may be changing that at the same moment).
+        std::atomic<bool>     onScreen{ false };
         std::atomic<bool>     captureHooked{ false };
         std::atomic<bool>     b612Present{ false };
 
@@ -93,7 +97,7 @@ namespace QSO::Boxes
 
         bool Holding()
         {
-            return panelOpen || settling || (inputHeld && !OverEverything()) ||
+            return panelOpen || settling || hookQuiet || (inputHeld && !OverEverything()) ||
                    std::ranges::any_of(blockers, [](const std::string& b) { return !PassesOver(b); });
         }
 
@@ -162,6 +166,7 @@ namespace QSO::Boxes
                     logger::info("Boxes: view {}.", want ? "shown" : "hidden");
                 }
             }
+            onScreen = View::Ready() && !panelOpen && pagePending && !paused;
         }
 
         std::string JsonString(std::string_view a_s)
@@ -253,7 +258,9 @@ namespace QSO::Boxes
                 DropStaleBlockers();
             }
             if (Holding()) {
-                if (held.size() >= kHoldCap) {
+                // 1.7.0-test10: a notice (QSNO's own or another mod's) is never folded into "+N more": its sender was told
+                // that it will show. Notices.cpp caps how many can wait.
+                if (held.size() >= kHoldCap && (a_line || !a_payload.starts_with(R"("kind":"notice")"))) {
                     ++overflow;
                     if (a_line) {
                         History::MarkFolded(a_seq);  // still listed in the Notifications tab, marked "not shown"
@@ -372,6 +379,11 @@ namespace QSO::Boxes
         return n;
     }
 
+    bool Holds(std::string_view a_end)
+    {
+        return std::ranges::any_of(held, [&](const Held& h) { return !h.line && h.payload.ends_with(a_end); });
+    }
+
     void SetPanelOpen(bool a_open)
     {
         panelOpen = a_open;
@@ -382,7 +394,7 @@ namespace QSO::Boxes
         }
     }
 
-    void SetOtherModHoldsInput(bool a_held)
+    void SetInputHeldElsewhere(bool a_held)
     {
         if (a_held == inputHeld) {
             return;
@@ -397,12 +409,35 @@ namespace QSO::Boxes
         }
     }
 
-    void OnIdle(std::uint64_t a_id)
+    bool OnIdle(std::uint64_t a_id)
     {
-        if (a_id == boxSeq) {  // an older "idle" that crossed a newer box on the way is ignored
-            pagePending = false;
-            UpdateVisibility();
+        if (a_id != boxSeq) {  // an older "idle" that crossed a newer box on the way is ignored
+            return false;
         }
+        pagePending = false;
+        UpdateVisibility();
+        return true;
+    }
+
+    bool AnyOnScreen() { return onScreen.load(); }
+
+    bool DismissOldest(const char* a_how)
+    {
+        if (!View::Ready() || panelOpen || !pagePending || Holding()) {
+            logger::info("Boxes: {} pressed; no box on screen to close{}.", a_how,
+                panelOpen ? " (the J overlay is open)" : pagePending ? " (boxes are held: " + HoldList() + ")" : "");
+            return false;
+        }
+        View::Call("qsoBoxDismiss", "");
+        logger::info("Boxes: {} pressed; the oldest box on screen closes.", a_how);
+        return true;
+    }
+
+
+    std::string StateText()
+    {
+        return std::format("pending={} held={} holding={} shown={} panel={}", pagePending ? 1 : 0, held.size(), Holding() ? 1 : 0,
+            viewShown ? 1 : 0, panelOpen ? 1 : 0);
     }
 
     void SetCaptureHooked(bool a_hooked) noexcept { captureHooked = a_hooked; }

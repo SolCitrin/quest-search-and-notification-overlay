@@ -1,0 +1,82 @@
+; Quest Search and Notification Overlay: gather quests that QSNO cannot work out by itself.
+;
+; QSNO finds most "bring me 20 of these" quests on its own. A few quests count your items in a script, which QSNO cannot
+; read. Those are listed here. You can add your own: copy a block, change it, start the game again.
+; A block whose mod or record is not in your game is skipped, with one line in QuestSearchOverlay.log.
+;
+; [Any title]
+; Quest      = the quest: plugin name | its form ID, without the two load order digits (three for a light plugin)
+; Objectives = the objective numbers during which the items are counted, with commas
+; Need       = how many: a number, or the plugin | form ID of the global that holds the number
+; Items      = the items that count, joined with + ; all kinds are added up
+;              A quest that wants several different items gets one block per item.
+; Label      = the name shown in front of the count (leave it out to use the first item's name)
+; Ready      = the objective number that means "hand the items in now" (leave it out if there is none)
+; Alias      = use this block only while this alias of the quest holds one of the items (leave it out if not needed)
+
+[Grin and Bear It]
+Quest = Skyrim.esm|0D9B65
+Objectives = 10, 20
+Need = Skyrim.esm|0D9D03
+Items = Skyrim.esm|03AD52 + Skyrim.esm|03AD53 + Skyrim.esm|03AD54
+Label = Bear Pelts
+Ready = 20
+
+; The quest counts only the plain kind: Cave Bear, Snow Bear, Snowy Sabre Cat and Ice Wolf pelts do not help.
+[Animal Pelt Collection: bears]
+Quest = Skyrim.esm|025230
+Objectives = 10, 20
+Need = Skyrim.esm|09B155
+Items = Skyrim.esm|03AD52
+Label = Bear Pelt
+Ready = 20
+Alias = SamplePelt
+
+[Animal Pelt Collection: sabre cats]
+Quest = Skyrim.esm|025230
+Objectives = 10, 20
+Need = Skyrim.esm|09B155
+Items = Skyrim.esm|03AD6D
+Label = Sabre Cat Pelt
+Ready = 20
+Alias = SamplePelt
+
+[Animal Pelt Collection: wolves]
+Quest = Skyrim.esm|025230
+Objectives = 10, 20
+Need = Skyrim.esm|09B155
+Items = Skyrim.esm|03AD74
+Label = Wolf Pelt
+Ready = 20
+Alias = SamplePelt
+
+[Healing a House]
+Quest = Dragonborn.esm|01AAC8
+Objectives = 100, 110
+Need = 3
+Items = Skyrim.esm|03AD71
+Label = Taproot
+
+[Repairing the Phial: snow]
+Quest = Skyrim.esm|02499C
+Objectives = 30, 40, 50, 60
+Need = 1
+Items = Skyrim.esm|02C25C
+Label = Unmelting Snow
+Ready = 60
+
+[Repairing the Phial: tusk powder]
+Quest = Skyrim.esm|02499C
+Objectives = 30, 40, 50, 60
+Need = 1
+Items = Skyrim.esm|02C25E
+Label = Mammoth Tusk Powder
+Ready = 60
+
+[Repairing the Phial: heart]
+Quest = Skyrim.esm|02499C
+Objectives = 30, 40, 50, 60
+Need = 1
+Items = Skyrim.esm|03AD61
+Label = Briar Heart
+Ready = 60

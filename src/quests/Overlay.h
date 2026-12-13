@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace QSO::Overlay
 {
@@ -13,6 +15,11 @@ namespace QSO::Overlay
     bool IsOpen() noexcept;
 
     void Open(bool a_byPad = false, const char* a_why = nullptr);
+    // 1.7.0-test9: over an item menu: a list of only these quests (the ones that want a_item), gone once it closes. The
+    // page keeps its usual tab, filters and search text for the next normal opening. Main thread.
+    void OpenForItem(bool a_byPad, const std::string& a_item, const std::vector<std::uint32_t>& a_quests);
+    // That list is what is open now.
+    bool ItemListOpen() noexcept;
     void Close(const char* a_reason, const char* a_why = nullptr);
     // 1.5.0 R2 (B8): Esc while the overlay is open. The page steps back one level: an open preset list closes, Settings
     // goes back to the quest list, the quest list closes the overlay (the page then asks for "close"). Main thread.
@@ -29,4 +36,5 @@ namespace QSO::Overlay
     // overlay; the view is shown only while a box is up, and boxes wait while a menu is open). False = the page
     // cannot show boxes (no PrismaUI, or the page has not loaded): use the game's own notification instead.
     bool Toast(const std::string& a_fields);
+
 }

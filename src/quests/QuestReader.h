@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GatherRules.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -63,6 +65,8 @@ namespace QSO::Quests
         // 1.4.0 "Ready to turn in" (Ready.cpp; overlay reads only, and only with bShowReady on).
         bool                   ready = false;
         std::string            readyWhy;
+        // 1.7.0-test11: the items it asks for, with the number in the player's bags (Ready.cpp).
+        std::vector<Gather::Need> needs;
     };
 
     struct Snapshot
@@ -127,6 +131,10 @@ namespace QSO::Quests
 
     // 0.11.0: one JSON string literal (quotes included), made valid UTF-8 the same way as ToJson.
     std::string JsonString(std::string_view a_text);
+
+    // 1.7.0-test7: looks up the game functions used here, once; a missing one only turns off what needs it (logged).
+    // kDataLoaded, main thread (Read would do it on first use otherwise).
+    void Initialize();
 
     // Main thread only. The map target of one shown objective, recomputed now (0 = it has none any more).
     std::uint32_t FindMapTarget(std::uint32_t a_questFormID, std::uint32_t a_instanceID, std::uint16_t a_objectiveIndex);

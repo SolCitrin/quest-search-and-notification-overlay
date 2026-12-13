@@ -1,10 +1,18 @@
 #include "InputHook.h"
 #include "Boxes.h"
+#include "ItemHighlight.h"
+#include "KeyScan.h"
+#include "Notices.h"
 #include "Overlay.h"
 #include "QuestReader.h"
 #include "Settings.h"
 #include "View.h"
 #include "SolCitrinInput.h"  // 1.6.1: shared input-hook helper (INPUT-HOOK-RULES.md R5), copied unchanged
+
+#ifndef NOMINMAX
+#    define NOMINMAX
+#endif
+#include <Windows.h>
 
 #include <chrono>
 #include <thread>
@@ -361,7 +369,7 @@ namespace QSO::InputHook
                     g_startPending = true;
                 } else if (g_startPending && !a_button->IsPressed()) {
                     g_startPending = false;
-                    if (StartWasHeld()) {
+                    if (StartWasHeld() && !Overlay::ItemListOpen()) {  // over an item menu a hold only closes the list
                         SKSE::GetTaskInterface()->AddTask([] {
                             Overlay::Close("gamepad: Start held");
                             OpenJournal(-1, "gamepad: Start held in the overlay");
@@ -525,7 +533,7 @@ namespace QSO::InputHook
         // input list that leaves our early hook non-empty but arrives empty means a mod inside us is holding the input
         // for its own window. Main thread only.
         bool                    g_lateSaw = false;
-        bool                    g_inputHeld = false;
+        std::atomic<bool>       g_inputHeld{ false };  // written on the main thread; the item menus' hint reads it too
         bool                    g_sinkAdded = false;  // the late sink is registered (without it, nothing is judged)
 
         bool MenuControlsOn()
@@ -535,6 +543,209 @@ namespace QSO::InputHook
         }
 
         void OnJournalKeyIntercepted();
+
+        // ---- 1.7.0 close the oldest notification box from the keyboard ------------------------------------------------
+        // test3: the player sets the close key with a press-to-bind button (bKeyDismiss, iDismissKey, iDismissMod; default
+        // Shift + the overlay's own key, test2's fixed Shift+J). It closes the oldest box on screen, one per press, with
+        // the overlay closed. When it is a modifier + the open key it never opens the overlay, also while sprinting (Shift
+        // is LoreRim's Sprint): that press is kept from the game's journal handler. Another key is taken only while a box
+        // is on screen (else the game gets it as always). The modifier must be the only one held (Shift + K is not
+        // Ctrl + Shift + K). Modifiers are read from the game's own input events (MENU-STYLE-GUIDE 12.4), so a key the
+        // game never saw does not count. Main thread only.
+        std::atomic<unsigned> g_modBits{ 0 };   // LShift 1, RShift 2, LCtrl 4, RCtrl 8, LAlt 0x10, RAlt 0x20
+        std::uint32_t g_closeSwallow = 0;       // scan code of a close press (another key) still held, 0 = none
+
+        // 0 none, 1 Shift, 2 Ctrl, 3 Alt; -1 more than one kind held
+        int ModsNow()
+        {
+            const unsigned bits = g_modBits.load();
+            const bool     shift = (bits & 0x3) != 0, ctrl = (bits & 0xC) != 0, alt = (bits & 0x30) != 0;
+            const int      kinds = int(shift) + int(ctrl) + int(alt);
+            return kinds == 0 ? 0 : kinds > 1 ? -1 : shift ? 1 : ctrl ? 2 : 3;
+        }
+
+        constexpr const char* kModNames[] = { "", "Shift", "Ctrl", "Alt" };
+
+        // 1.7.0-test4: "LShift+RAlt", "none"
+        std::string ModBitsText(unsigned a_bits)
+        {
+            constexpr const char* names[] = { "LShift", "RShift", "LCtrl", "RCtrl", "LAlt", "RAlt" };
+            std::string           text;
+            for (int i = 0; i < 6; ++i) {
+                if (a_bits & (1u << i)) {
+                    text += (text.empty() ? "" : "+");
+                    text += names[i];
+                }
+            }
+            return text.empty() ? "none" : text;
+        }
+
+        // 1.7.0-test4: what Windows says is held (diagnostic only, for the log; the close key still goes by the game's
+        // own events). Same bits as g_modBits.
+        unsigned WindowsModBits()
+        {
+            constexpr int vk[] = { VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU };
+            unsigned      bits = 0;
+            for (int i = 0; i < 6; ++i) {
+                if (GetAsyncKeyState(vk[i]) & 0x8000) {
+                    bits |= 1u << i;
+                }
+            }
+            return bits;
+        }
+
+        // 1.7.0-test4 (N5): a modifier's release the game never saw (Alt+Tab: the Alt up goes to the other window) left it
+        // "held" for good, and the close key never matched. Held modifiers are forgotten when the game window has the
+        // focus again, when the overlay closes and when a menu closes. Any thread.
+        void ForgetMods(std::string_view a_why)
+        {
+            const unsigned was = g_modBits.exchange(0);
+            if (was != 0) {
+                logger::info("Held modifiers forgotten ({}): {}.", a_why, ModBitsText(was));
+            }
+        }
+
+        // 1.7.0-test4: the page's press-to-bind waits for a key (Settings: Open key / close key). While it waits, every key
+        // down that reaches us while the overlay is open goes to the page as qsoBindKey("<scan>,<mods>") (mods: Shift 1,
+        // Ctrl 2, Alt 4), because Alt + key and Ctrl + Shift + key never reach the page (Windows sends them as system
+        // keys; PrismaUI does not pass them on). The page keeps its own refusal rules.
+        std::atomic<bool> g_bindWait{ false };
+
+        bool IsModifierScan(std::uint32_t a_code)
+        {
+            return a_code == 0x2A || a_code == 0x36 || a_code == 0x1D || a_code == 0x9D || a_code == 0x38 || a_code == 0xB8;
+        }
+
+        void BindForward(std::uint32_t a_code)
+        {
+            const unsigned bits = g_modBits.load();
+            const int      mask = ((bits & 0x3) ? 1 : 0) | ((bits & 0xC) ? 2 : 0) | ((bits & 0x30) ? 4 : 0);
+            SKSE::GetTaskInterface()->AddTask([a_code, mask, bits] {
+                logger::info("Press-to-bind: key 0x{:02X} with {} held sent to the page.", a_code, ModBitsText(bits));
+                View::Call("qsoBindKey", std::format("{},{}", a_code, mask));
+            });
+        }
+
+        // 1.7.0-test4 (N5): one log line when the close key goes down but no box closes: the modifiers held and the
+        // check that failed. a_check: what failed.
+        void LogCloseMiss(std::uint32_t a_key, int a_mod, const char* a_check)
+        {
+            logger::info("Close key {} went down but closed no box: {}. Held modifiers (the game's events): {}; Windows "
+                         "says held: {}.",
+                InputHook::ComboName(a_key, a_mod), a_check, ModBitsText(g_modBits.load()), ModBitsText(WindowsModBits()));
+        }
+
+        // The close key in force where the player is (a_onMap: the open key may be the map's own Journal row): {key,
+        // mod}, or {0, 0} when off or not usable (no open key, or the open key alone).
+        std::pair<std::uint32_t, int> CloseComboAt(bool a_onMap)
+        {
+            const auto& s = Settings::Get();
+            if (!s.keyDismiss) {
+                return { 0, 0 };
+            }
+            const auto open = TriggerKey(a_onMap);
+            const auto key = s.dismissKey ? s.dismissKey : open;
+            const int  mod = std::clamp(s.dismissMod, 0, 3);
+            if (key == 0 || key >= 0xFF || key == 0x01 || (mod == 0 && key == open)) {
+                return { 0, 0 };
+            }
+            return { key, mod };
+        }
+
+        // a_code pressed (down) on the open key's paths: is it the close combo?
+        bool IsCloseOnOpenKey(std::uint32_t a_code, bool a_onMap)
+        {
+            const auto [key, mod] = CloseComboAt(a_onMap);
+            if (key == 0 || mod == 0 || a_code != key) {
+                return false;
+            }
+            const int now = ModsNow();
+            if (now == mod) {
+                return true;
+            }
+            if (now != 0) {  // test4: a modifier is held, but not (only) the close key's one; a bare press just opens
+                LogCloseMiss(key, mod, now < 0 ? "more than one of Shift, Ctrl, Alt held (the overlay opens)" :
+                                                 "another modifier held (the overlay opens)");
+            }
+            return false;
+        }
+
+        const char* CloseHow(bool a_onMap)
+        {
+            static std::string how;  // main thread only
+            const auto [key, mod] = CloseComboAt(a_onMap);
+            how = InputHook::ComboName(key, mod);
+            return how.c_str();
+        }
+        // 1.7.0-test2: the controller's dismiss is a two-button combo the player sets (Settings > Boxes, like Shift + a
+        // key): hold iDismissPadHold, then press iDismissPadPress. Only the press is kept from the game (its held / up
+        // rest too); the hold button already went to the game and does its own job. There is no single-button choice:
+        // test1's single buttons (Back, one stick click) took a game function away (user 2026-12-10). Start is not in
+        // the list (it opens this overlay and the pause menu). Ids are fixed for good (saved in the settings file).
+        constexpr std::uint32_t kPadButtons[] = { 0,  // 0 None
+            0x0040, 0x0080,                              // 1 LS click, 2 RS click
+            0x0100, 0x0200, 0x0009, 0x000A,              // 3 LB, 4 RB, 5 LT, 6 RT
+            0x0020,                                      // 7 Back
+            0x1000, 0x2000, 0x4000, 0x8000,              // 8 A, 9 B, 10 X, 11 Y
+            0x0001, 0x0002, 0x0004, 0x0008 };            // 12 D-pad Up, 13 Down, 14 Left, 15 Right
+        constexpr const char* kPadButtonNames[] = { "None", "LS click", "RS click", "LB", "RB", "LT", "RT", "Back", "A", "B", "X",
+            "Y", "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right" };
+        constexpr int kPadButtonCount = static_cast<int>(std::size(kPadButtons));
+        static_assert(std::size(kPadButtonNames) == std::size(kPadButtons));
+        std::uint32_t g_padDismissSwallow = 0;          // XInput code of a dismiss press still held (0 = none)
+        bool          g_padDown[kPadButtonCount] = {};  // which listed pad buttons are held now (from the game's events)
+
+        int PadButtonId(std::uint32_t a_code)
+        {
+            for (int i = 1; i < kPadButtonCount; ++i) {
+                if (kPadButtons[i] == a_code) {
+                    return i;
+                }
+            }
+            return 0;
+        }
+
+        // The combo in force: both set and different, else none (0, 0).
+        std::pair<int, int> PadCombo()
+        {
+            const auto& s = Settings::Get();
+            const int   hold = s.padHold, press = s.padPress;
+            if (hold <= 0 || press <= 0 || hold >= kPadButtonCount || press >= kPadButtonCount || hold == press) {
+                return { 0, 0 };
+            }
+            return { hold, press };
+        }
+
+        void TrackShift(RE::InputEvent* a_events)
+        {
+            for (auto e = a_events; e; e = e->next) {
+                if (e->GetEventType() != RE::INPUT_EVENT_TYPE::kButton) {
+                    continue;
+                }
+                const auto button = static_cast<RE::ButtonEvent*>(e);
+                const auto code = button->GetIDCode();
+                if (e->GetDevice() == RE::INPUT_DEVICE::kKeyboard) {
+                    const unsigned bit = code == 0x2A ? 0x1 : code == 0x36 ? 0x2 : code == 0x1D ? 0x4 : code == 0x9D ? 0x8 :
+                                         code == 0x38 ? 0x10 : code == 0xB8 ? 0x20 : 0;
+                    if (bit) {
+                        if (button->IsPressed()) {
+                            g_modBits.fetch_or(bit);
+                        } else {
+                            g_modBits.fetch_and(~bit);
+                        }
+                    }
+                } else if (e->GetDevice() == RE::INPUT_DEVICE::kGamepad) {
+                    if (const int id = PadButtonId(code); id != 0) {
+                        g_padDown[id] = button->IsPressed();
+                    }
+                }
+            }
+        }
+
+        void DismissPressed(std::string a_how)  // a copy: the task runs later, on another thread
+        {
+            SKSE::GetTaskInterface()->AddTask([how = std::move(a_how)] { Boxes::DismissOldest(how.c_str()); });
+        }
 
         struct MenuOpenProcessButton
         {
@@ -556,6 +767,10 @@ namespace QSO::InputHook
                             g_startDownAt = std::chrono::steady_clock::now();
                             g_lastOnMap = onMap;
                             g_startPending = true;
+                            return true;
+                        }
+                        if (device == RE::INPUT_DEVICE::kKeyboard && IsCloseOnOpenKey(a_event->GetIDCode(), onMap)) {
+                            DismissPressed(CloseHow(onMap));  // 1.7.0: never opens the overlay (test3: the player's close key)
                             return true;
                         }
                         if (device == RE::INPUT_DEVICE::kKeyboard) {
@@ -644,6 +859,10 @@ namespace QSO::InputHook
                     if (button->GetIDCode() == s.hotkey && button->IsDown()) {
                         const bool inGame = InGameplay();
                         const bool onMap = !inGame && InMap();
+                        if ((inGame || onMap) && IsCloseOnOpenKey(s.hotkey, onMap)) {
+                            DismissPressed(CloseHow(onMap));  // 1.7.0 (test3: the player's close key on iHotkey)
+                            break;
+                        }
                         if (inGame || onMap) {
                             g_lastOnMap = onMap;
                             g_openByPad = false;
@@ -685,6 +904,159 @@ namespace QSO::InputHook
             Overlay::Open(g_openByPad.load());
         }
 
+        // 1.7.0-test2 iDismissPadHold + iDismissPadPress: true = drop this event (the press of the combo, and its rest).
+        // Gameplay and the map only; in menus both buttons do what they always did.
+        bool PadDismiss(RE::ButtonEvent* a_button)
+        {
+            const auto code = a_button->GetIDCode();
+            if (g_padDismissSwallow != 0) {
+                if (code != g_padDismissSwallow) {
+                    return false;
+                }
+                if (!a_button->IsPressed()) {
+                    g_padDismissSwallow = 0;  // the release of the dismiss press
+                }
+                return true;
+            }
+            const auto [hold, press] = PadCombo();
+            if (hold == 0 || !a_button->IsDown() || code != kPadButtons[press] || !g_padDown[hold] || !(InGameplay() || InMap())) {
+                return false;
+            }
+            g_padDismissSwallow = code;
+            static std::string how[kPadButtonCount][kPadButtonCount];  // "hold LB + press A" (main thread only)
+            if (how[hold][press].empty()) {
+                how[hold][press] = std::format("Controller hold {} + press {}", kPadButtonNames[hold], kPadButtonNames[press]);
+            }
+            DismissPressed(how[hold][press].c_str());
+            return true;
+        }
+
+        // ---- 1.7.0-test9: the open key on a marked item (inventory, container, barter) ------------------------------
+        // The key is compared by its code (the "Journal" user event is missing at a merchant, with the pad in use and for a
+        // custom key), and the press is taken here, before the game sees it: in the inventory the game opens its own journal
+        // on the press, Start included. On a row without a mark, with marks Off, while SkyUI's search takes the typing, or
+        // while something else is on top, nothing is taken and the key does what it always did.
+        // Presses that belong to the list: the one that opened it (true) and every key pressed while it is open (false).
+        // Their held / released rest never reaches the item menu or the game, also when the list closed in between.
+        // Input thread only.
+        std::unordered_map<std::uint32_t, bool> g_listHeld;
+        constexpr std::uint32_t                 kPadId = 0x10000;  // added to a pad button's code
+        // The page can ask to close before the game's own copy of that key press arrives here. For a moment after the list
+        // closed, Esc or the open key going down is that copy, unless it was already seen.
+        std::atomic<std::uint64_t> g_listGraceUntil{ 0 };  // GetTickCount64
+        std::atomic<std::uint32_t> g_listGraceSeen{ 0 };
+        std::atomic<std::uint32_t> g_listLastDown{ 0 };
+        std::atomic<std::uint64_t> g_listLastDownAt{ 0 };
+
+        std::uint32_t ListKeyId(const RE::ButtonEvent* a_button)
+        {
+            return a_button->GetIDCode() + (a_button->GetDevice() == RE::INPUT_DEVICE::kGamepad ? kPadId : 0);
+        }
+
+        // What keeps the open key from opening a list, whatever is under the cursor (nullptr = nothing). The button hint in
+        // the item menus asks the same question (1.7.0-test10), so hint and key agree.
+        const char* ListKeyStop()
+        {
+            const auto ui = RE::UI::GetSingleton();
+            const auto controlMap = RE::ControlMap::GetSingleton();
+            if (!ui || !controlMap) {
+                return "no menus";
+            }
+            if (controlMap->textEntryCount > 0) {
+                return "typing in a text field";
+            }
+            for (const std::string_view name : { RE::Console::MENU_NAME, RE::MessageBoxMenu::MENU_NAME, RE::BookMenu::MENU_NAME,
+                     RE::JournalMenu::MENU_NAME, RE::LoadingMenu::MENU_NAME }) {
+                if (ui->IsMenuOpen(name)) {
+                    return "another menu is on top";
+                }
+            }
+            if (g_inputHeld || SolCitrinInput::OwnedByOther("QSNO") || ui->IsMenuOpen("PrismaUI_FocusMenu")) {
+                return "another mod's window has the input";
+            }
+            return View::Ready() ? nullptr : "the page is not loaded";
+        }
+
+        // Why the open key is left to the game right now (nullptr = it opens the list); a_form: the marked item.
+        const char* ListKeyRefusal(std::uint32_t a_code, bool a_pad, std::uint32_t& a_form)
+        {
+            if (const auto* why = ListKeyStop()) {
+                return why;
+            }
+            if (const auto [key, mod] = CloseComboAt(false); !a_pad && mod != 0 && a_code == key && ModsNow() == mod) {
+                return "that is the close key";
+            }
+            a_form = ItemHighlight::MarkedUnderCursor();
+            return a_form ? nullptr : "no marked item under the cursor";
+        }
+
+        // The key / controller button that opens an item's list, 0 = none.
+        std::uint32_t ListKey(bool a_pad)
+        {
+            const auto key = !a_pad ? TriggerKey(false) : Settings::Get().interceptJournalKey ? PadJournal(false) : 0xFFu;
+            return key == 0xFF ? 0 : key;
+        }
+
+        // A press (down) with the overlay closed: true = taken, the item's list opens.
+        bool TakeListKey(const RE::ButtonEvent* a_button, bool a_pad)
+        {
+            const auto code = a_button->GetIDCode();
+            const auto key = ListKey(a_pad);
+            if (key == 0 || code != key) {
+                return false;
+            }
+            const auto* menu = ItemHighlight::KeyMenu();
+            if (!menu) {
+                return false;
+            }
+            std::uint32_t form = 0;
+            const auto*   why = ListKeyRefusal(code, a_pad, form);
+            if (why) {
+                return false;
+            }
+            ItemHighlight::OpenList(form, a_pad);
+            return true;
+        }
+
+        bool IsLateCloseKey(std::uint32_t a_id)
+        {
+            return GetTickCount64() < g_listGraceUntil.load() && a_id != g_listGraceSeen.load() && (a_id == 0x01 || a_id == TriggerKey(false));
+        }
+
+        // Every key and pad button event comes here first. True = it belongs to an item's list: keep it from everyone.
+        bool ListKeyEvent(const RE::ButtonEvent* a_button, bool a_overlayOpen)
+        {
+            const bool pad = a_button->GetDevice() == RE::INPUT_DEVICE::kGamepad;
+            const auto id = ListKeyId(a_button);
+            if (a_button->IsDown()) {
+                g_listHeld.erase(id);  // a release that was never seen
+                if (a_overlayOpen) {
+                    if (Overlay::ItemListOpen()) {
+                        g_listHeld[id] = false;
+                        g_listLastDown = id;
+                        g_listLastDownAt = GetTickCount64();
+                    }
+                    return false;  // the overlay's own handling below
+                }
+                if (IsLateCloseKey(id)) {
+                    logger::info("Item list: the key that closed it (0x{:02X}) arrived after the close; kept from the item menu.", id);
+                } else if (!TakeListKey(a_button, pad)) {
+                    return false;
+                }
+                g_listHeld[id] = true;
+                return true;
+            }
+            const auto it = g_listHeld.find(id);
+            if (it == g_listHeld.end()) {
+                return false;
+            }
+            const bool mine = it->second || !a_overlayOpen;
+            if (!a_button->IsPressed()) {
+                g_listHeld.erase(it);
+            }
+            return mine;
+        }
+
         // Unlinks events the game must not see. Returns true if an intercept happened.
         bool FilterEvents(RE::InputEvent** a_events)
         {
@@ -697,7 +1069,16 @@ namespace QSO::InputHook
             const auto gameKey = earlyKeys ? TriggerKey(false) : 0xFFu;
             const auto mapKey = earlyKeys && Settings::Get().openOnMap ? TriggerKey(true) : 0xFFu;
             const bool padOpens = Settings::Get().interceptJournalKey;  // the pad's Journal button follows the same switch
-            if (!overlayOpen && gameKey == 0xFF && mapKey == 0xFF && !padOpens && !g_padSwallowing && !g_startPending) {
+            const bool dismissPad = PadCombo().first != 0;  // 1.7.0-test2 iDismissPadHold + iDismissPadPress
+            // 1.7.0-test3: a close key that is not the open key (the open key's own paths take Shift + it and the like)
+            const auto closeOther = [](bool a_onMap) {
+                const auto c = CloseComboAt(a_onMap);
+                return c.first != TriggerKey(a_onMap) ? c : std::pair<std::uint32_t, int>{ 0, 0 };
+            };
+            const bool closeKeys = closeOther(false).first != 0 || closeOther(true).first != 0;
+            if (!overlayOpen && gameKey == 0xFF && mapKey == 0xFF && !padOpens && !g_padSwallowing && !g_startPending &&
+                !dismissPad && g_padDismissSwallow == 0 && !closeKeys && g_closeSwallow == 0 && g_listHeld.empty() &&
+                Settings::ItemHighlightMode() == 0) {
                 return false;
             }
             unsigned   blockedNow = 0;
@@ -712,7 +1093,14 @@ namespace QSO::InputHook
                     g_lastInputPad = event->GetDevice() == RE::INPUT_DEVICE::kGamepad;
                 }
 
-                if (overlayOpen && type == RE::INPUT_EVENT_TYPE::kButton && event->GetDevice() == RE::INPUT_DEVICE::kGamepad) {
+                if (type == RE::INPUT_EVENT_TYPE::kButton &&
+                    (event->GetDevice() == RE::INPUT_DEVICE::kKeyboard || event->GetDevice() == RE::INPUT_DEVICE::kGamepad) &&
+                    ListKeyEvent(static_cast<RE::ButtonEvent*>(event), overlayOpen)) {
+                    drop = true;  // 1.7.0-test9: the open key on a marked item, or the rest of a press in that item's list
+                    if (overlayOpen) {
+                        ++blockedNow;
+                    }
+                } else if (overlayOpen && type == RE::INPUT_EVENT_TYPE::kButton && event->GetDevice() == RE::INPUT_DEVICE::kGamepad) {
                     // 1.1.0: pad buttons are the overlay's while it is open.
                     drop = true;
                     ++blockedNow;
@@ -738,6 +1126,9 @@ namespace QSO::InputHook
                     if (!static_cast<RE::ButtonEvent*>(event)->IsPressed()) {
                         g_padSwallowing = false;
                     }
+                } else if (!overlayOpen && type == RE::INPUT_EVENT_TYPE::kButton && event->GetDevice() == RE::INPUT_DEVICE::kGamepad &&
+                           PadDismiss(static_cast<RE::ButtonEvent*>(event))) {
+                    drop = true;  // 1.7.0: the dismiss press (and its rest) is kept from the game
                 } else if (!overlayOpen && padOpens && type == RE::INPUT_EVENT_TYPE::kButton &&
                            event->GetDevice() == RE::INPUT_DEVICE::kGamepad) {
                     // 1.1.0: the pad's Journal button (Start) in gameplay and on the map: a tap opens the overlay, a
@@ -801,9 +1192,45 @@ namespace QSO::InputHook
                             const auto button = static_cast<RE::ButtonEvent*>(event);
                             if (button->GetIDCode() == 0x01 && button->IsDown()) {  // Esc
                                 SKSE::GetTaskInterface()->AddTask([] { Overlay::Escape(); });  // 1.5.0 R2 (B8): one step back
+                            } else if (g_bindWait.load() && button->IsDown() && !IsModifierScan(button->GetIDCode())) {
+                                BindForward(button->GetIDCode());  // 1.7.0-test4: the page's press-to-bind waits
                             }
                         }
                     }
+                } else if (event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton &&
+                    event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && g_closeSwallow != 0 &&
+                    static_cast<RE::ButtonEvent*>(event)->GetIDCode() == g_closeSwallow &&
+                    !static_cast<RE::ButtonEvent*>(event)->IsDown()) {
+                    drop = true;  // 1.7.0-test3: the held / up rest of a close press on another key
+                    if (!static_cast<RE::ButtonEvent*>(event)->IsPressed()) {
+                        g_closeSwallow = 0;
+                    }
+                } else if (closeKeys && event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton &&
+                           event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && static_cast<RE::ButtonEvent*>(event)->IsDown() &&
+                           [&] {
+                               const auto code = static_cast<RE::ButtonEvent*>(event)->GetIDCode();
+                               const bool inGame = InGameplay();
+                               const bool onMap = !inGame && InMap();
+                               const auto [key, mod] = closeOther(onMap);
+                               if (key == 0 || code != key) {
+                                   return false;
+                               }
+                               const int   now = ModsNow();
+                               const char* miss = now != mod ? (now < 0 ? "more than one of Shift, Ctrl, Alt held" :
+                                                                now == 0 ? "no modifier held" : "another modifier held") :
+                                                  !(inGame || onMap)     ? "not in gameplay or on the map" :
+                                                  !Boxes::AnyOnScreen()  ? "no box on screen (the game gets the key)" :
+                                                                           nullptr;
+                               if (miss && (now != 0 || mod == 0)) {  // test4: a bare press of a modifier combo's key is just the game's key
+                                   LogCloseMiss(key, mod, miss);
+                               }
+                               return miss == nullptr;
+                           }()) {
+                    // 1.7.0-test3: the close key on another key than the open key, with a box on screen: the whole press
+                    // is kept from the game (with no box on screen the game gets it as always)
+                    g_closeSwallow = static_cast<RE::ButtonEvent*>(event)->GetIDCode();
+                    drop = true;
+                    DismissPressed(CloseHow(MapOpen()));
                 } else if (event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton &&
                     event->GetDevice() == RE::INPUT_DEVICE::kKeyboard) {
                     const auto button = static_cast<RE::ButtonEvent*>(event);
@@ -812,7 +1239,11 @@ namespace QSO::InputHook
                         if (button->IsDown()) {
                             const bool inGame = code == gameKey && InGameplay();
                             const bool onMap = !inGame && code == mapKey && InMap();
-                            if (inGame || onMap) {
+                            if ((inGame || onMap) && IsCloseOnOpenKey(code, onMap)) {
+                                g_swallowing = true;  // 1.7.0: the whole press is kept from the game
+                                drop = true;
+                                DismissPressed(CloseHow(onMap));
+                            } else if (inGame || onMap) {
                                 g_lastOnMap = onMap;
                                 g_openByPad = false;
                                 g_swallowing = true;
@@ -845,6 +1276,17 @@ namespace QSO::InputHook
             return intercepted;
         }
 
+        bool GameHasFocus()
+        {
+            const auto window = GetForegroundWindow();
+            if (!window) {
+                return false;  // nothing in front (e.g. during Alt+Tab): not the game
+            }
+            DWORD process = 0;
+            GetWindowThreadProcessId(window, &process);
+            return process == GetCurrentProcessId();
+        }
+
         struct DispatchInputEvent
         {
             static void thunk(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher, RE::InputEvent** a_events)
@@ -856,6 +1298,22 @@ namespace QSO::InputHook
                 if (!g_gate.IsOpen()) {
                     func(a_dispatcher, a_events);  // 1.6.1 R2: untouched until kDataLoaded set-up is done
                     return;
+                }
+                {
+                    // 1.7.0-test4 (N5): the game window has the focus again (or the game did not poll input for over a
+                    // second, e.g. it paused in the background): modifiers held before may have been released elsewhere.
+                    static bool wasFront = true;
+                    static auto lastCall = std::chrono::steady_clock::now();
+                    const auto  now = std::chrono::steady_clock::now();
+                    const bool  front = GameHasFocus();
+                    if (front && (!wasFront || now - lastCall > std::chrono::seconds(1))) {
+                        ForgetMods(!wasFront ? "the game window has the focus again" : "no input for over a second");
+                    }
+                    wasFront = front;
+                    lastCall = now;
+                }
+                if (a_events && *a_events) {
+                    TrackShift(*a_events);  // 1.7.0: Shift / Ctrl / Alt for the close key, the pad's close combo
                 }
                 if (a_events && *a_events && FilterEvents(a_events)) {
                     // Runs on the main thread already, but defer UI work until after dispatch.
@@ -872,7 +1330,9 @@ namespace QSO::InputHook
                     const bool heldNow = !g_lateSaw;
                     if (heldNow != g_inputHeld) {
                         g_inputHeld = heldNow;
-                        Boxes::SetOtherModHoldsInput(heldNow);
+                        // 1.7.0-test12: as a task, like every other call that changes the box stack (it was called here
+                        // directly, on the input thread, while a task could be changing the same lists)
+                        SKSE::GetTaskInterface()->AddTask([heldNow] { Boxes::SetInputHeldElsewhere(heldNow); });
                     }
                 }
             }
@@ -893,6 +1353,15 @@ namespace QSO::InputHook
             RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event,
                 RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
             {
+                // 1.7.0-test4 (N5): a menu closed: held modifiers are forgotten (their release may have gone to the menu or
+                // another window). Not for menus that open and close on their own during play.
+                if (a_event && !a_event->opening && a_event->menuName != RE::HUDMenu::MENU_NAME &&
+                    a_event->menuName != RE::FaderMenu::MENU_NAME && a_event->menuName != RE::CursorMenu::MENU_NAME) {
+                    ForgetMods(std::format("{} closed", a_event->menuName.c_str()));
+                }
+                if (a_event && a_event->opening && a_event->menuName == RE::MainMenu::MENU_NAME) {
+                    Notices::OnMainMenu();  // 1.7.0-test10: no game is loaded: QSNO_ShowNotice says no
+                }
                 if (a_event && a_event->menuName == RE::JournalMenu::MENU_NAME) {
                     logger::info("Journal Menu {}.", a_event->opening ? "opened" : "closed");
                 } else if (a_event && a_event->menuName == RE::MapMenu::MENU_NAME) {
@@ -955,6 +1424,92 @@ namespace QSO::InputHook
     }
 
     std::uint32_t CurrentJournalKey() { return TriggerKey(Settings::Get().openOnMap && MapOpen()); }
+
+    std::uint32_t OverlayKey() { return TriggerKey(false); }
+
+    std::uint32_t GameJournalKey() { return JournalKey(false); }
+
+    std::pair<std::uint32_t, int> CloseCombo() { return CloseComboAt(false); }
+
+    void SetBindWait(bool a_on)
+    {
+        if (g_bindWait.exchange(a_on) != a_on) {
+            logger::info("Press-to-bind {}: {}.", a_on ? "waits for a key" : "ended",
+                a_on ? "every key down goes to the page until it is done" : "keys go to the page as usual");
+        }
+    }
+
+    const char* ListKeyBlocked() { return ListKeyStop(); }
+
+    std::uint32_t ListKeyIcon(bool a_pad)
+    {
+        const auto key = ListKey(a_pad);
+        if (!a_pad || key == 0) {
+            return key < 0x100 ? key : 0;
+        }
+        const auto code = SKSE::InputMap::GamepadMaskToKeycode(key);
+        return code < SKSE::InputMap::kMaxMacros ? code : 0;
+    }
+
+    void OnItemListClosing()
+    {
+        const auto now = GetTickCount64();
+        g_listGraceSeen = now - g_listLastDownAt.load() < 1500 ? g_listLastDown.load() : 0;
+        g_listGraceUntil = now + 300;
+    }
+
+    void OnOverlayClosed()
+    {
+        SetBindWait(false);
+        ForgetMods("the overlay closed");
+    }
+
+    std::string HeldModsText() { return ModBitsText(g_modBits.load()); }
+
+    int CloseComboCode()
+    {
+        const auto [key, mod] = CloseComboAt(false);
+        return key == 0 ? 0 : mod * 0x100 + static_cast<int>(key);
+    }
+
+    std::string BindRefusal(bool a_open, std::uint32_t a_key, int a_mod)
+    {
+        const auto& s = Settings::Get();
+        if (a_key == 0x01) {
+            return "esc";  // Esc cancels the binding
+        }
+        if (a_key == 0x2A || a_key == 0x36 || a_key == 0x1D || a_key == 0x9D || a_key == 0x38 || a_key == 0xB8) {
+            return "modifier";  // Shift / Ctrl / Alt alone: the page waits for the key
+        }
+        if (a_open) {
+            // the overlay's own keys (Enter, Tab, Backspace, the arrows, PgUp / PgDn / Home / End) would close it
+            constexpr std::uint32_t menuKeys[] = { 0x1C, 0x9C, 0x0F, 0x0E, 0xC8, 0xD0, 0xCB, 0xCD, 0xC9, 0xD1, 0xC7, 0xCF };
+            if (std::ranges::find(menuKeys, a_key) != std::end(menuKeys)) {
+                return "menu-key";
+            }
+            if (a_key == JournalKey(false)) {
+                return "game-journal";  // the game would open its journal too: "Match vanilla keybind" On does this right
+            }
+            if (s.keyDismiss && s.dismissKey == a_key && s.dismissMod == 0) {
+                return "close-key";
+            }
+            return {};
+        }
+        const auto open = TriggerKey(false);
+        if (a_mod == 0 && a_key == open) {
+            return "open-alone";
+        }
+        return {};
+    }
+
+    std::string ComboName(std::uint32_t a_key, int a_mod)
+    {
+        if (a_key == 0) {
+            return "Off";
+        }
+        const auto key = KeyScan::KeyName(a_key);
+        return a_mod >= 1 && a_mod <= 3 ? std::string(kModNames[a_mod]) + " + " + key : key;
+    }
 
     void OpenGameMenu(int a_tab, const char* a_reason) { OpenJournal(a_tab, a_reason); }
 

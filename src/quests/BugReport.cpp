@@ -35,14 +35,21 @@ namespace QSO::BugReport
         std::string  notice, noticeCrash;
         bool         noticeLogged = false;
         unsigned int skseVersion = 0;
+        std::size_t  crashCount = 0;  // 1.7.0: Crash Logger files found at kDataLoaded (0 = the Help tab's Crash Logger hint)
 
         // rc3 click-back fix (VTL test B8/B11): a click that brings the game back to the front also reaches the page, so
         // it pressed the button under the cursor again (another report, another window). This thread watches whether a
         // window of the game's process is in front and tells the page: qsoFocus("away") when another program comes to
         // the front, "back" when the game does, and "stay" when one of the four buttons was pressed and nothing came to
         // the front within 3 s. The page ignores the first click after a button press or "away" (overlay.js).
+        // 1.7.0 (review S1) + test7 (outside review R8): the watch runs only while the overlay is open (so a plain Alt+Tab
+        // is covered too) or after such a button press (and again when the finished .zip is shown), until the game is back in
+        // front or nothing came to the front within kWatchMs. Overlay closed and no button pressed = no watch.
         std::atomic<bool>    watching{ false };
-        std::atomic<int64_t> pressedAt{ 0 };  // steady_clock ms of the last shell button press; 0 = none pending
+        std::atomic<bool>    overlayOpen{ false };
+        std::atomic<int64_t> pressedAt{ 0 };  // steady_clock ms of the last shell button press; 0 = none waiting
+        constexpr int64_t    kStayMs = 3000;
+        constexpr int64_t    kWatchMs = 10000;  // a slow Explorer or browser start still arms the click guard
 
         int64_t NowMs()
         {
@@ -65,28 +72,60 @@ namespace QSO::BugReport
             SKSE::GetTaskInterface()->AddTask([a_state] { View::Call("qsoFocus", a_state); });
         }
 
+        bool WatchWanted() { return overlayOpen.load() || pressedAt.load() != 0; }
+
         void StartFocusWatch()
         {
             if (watching.exchange(true)) {
-                return;
+                return;  // the running watch sees the opening or the press
             }
             std::thread([] {
-                bool front = GameInFront();
+                int64_t press = 0;
+                bool    away = false;
+                bool    stay = false;
                 while (true) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                    const bool now = GameInFront();
-                    if (now != front) {
-                        front = now;
-                        pressedAt = 0;  // the press led somewhere: "back" settles it
-                        TellFocus(now ? "back" : "away");
-                        continue;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(away ? 200 : 50));
+                    const bool front = GameInFront();
+                    auto       at = pressedAt.load();
+                    if (at != press) {
+                        press = at;
+                        stay = false;
                     }
-                    if (const auto at = pressedAt.load(); at && front && NowMs() - at > 3000) {
-                        pressedAt = 0;
-                        TellFocus("stay");
+                    if (away && front) {
+                        away = false;
+                        TellFocus("back");
+                        pressedAt.compare_exchange_strong(at, 0);  // the press led somewhere: settled
+                    } else if (!away && !front) {
+                        away = true;
+                        TellFocus("away");
+                    } else if (!away && at) {
+                        const auto since = NowMs() - at;
+                        if (since > kWatchMs) {
+                            pressedAt.compare_exchange_strong(at, 0);
+                        } else if (!stay && since > kStayMs) {
+                            stay = true;
+                            TellFocus("stay");
+                        }
+                    }
+                    if (!WatchWanted()) {
+                        if (away) {  // closed while another program is in front: do not leave the page's click guard armed
+                            away = false;
+                            TellFocus("back");
+                        }
+                        watching = false;
+                        // An opening or press that came in just now found watching still true: this thread goes on for it.
+                        if (!WatchWanted() || watching.exchange(true)) {
+                            return;
+                        }
                     }
                 }
             }).detach();
+        }
+
+        void WatchFocus()
+        {
+            pressedAt = NowMs();
+            StartFocusWatch();
         }
 
         fs::path FromUtf8(const std::string& text)
@@ -249,7 +288,7 @@ namespace QSO::BugReport
 
         void OpenFolder(const std::string& a_which)
         {
-            pressedAt = NowMs();
+            WatchFocus();
             if (a_which == "github") {
                 const std::string url = ReportZip::issueUrl;
                 logger::info("Bug report: opening {} in the web browser.", url);
@@ -281,7 +320,7 @@ namespace QSO::BugReport
                 }
                 creating = true;
             }
-            pressedAt = NowMs();
+            WatchFocus();
             Answer("Writing the bug report...", true);
             // Game side, main thread.
             GameInfo info;
@@ -435,6 +474,7 @@ namespace QSO::BugReport
                                  "shows it; send the folder's files instead.";
                     } else {
                         logger::info("Bug report zip written: {} ({} files, {} bytes).", ScrubUser(Utf8(zip), user), zipped, bytes);
+                        WatchFocus();  // test7: Explorer comes to the front now, maybe long after the button press
                         std::thread([zip] {
                             const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
                             const auto args = L"/select,\"" + zip.wstring() + L"\"";
@@ -467,25 +507,47 @@ namespace QSO::BugReport
 
     void DataLoaded()
     {
-        StartFocusWatch();
-        const auto newest = CrashFiles(1);
-        if (newest.empty()) {
+        // 1.7.0 (review S2): every crash file newer than the one last seen is checked (newest first, at most
+        // kMaxCrashChecks), not only the newest: a QSNO crash followed by another crash still gets its notice. The
+        // newest file becomes "seen" when the notice goes; the notice names the newest file with QSNO in its stack.
+        // File names are crash-YYYY-MM-DD-HH-MM-SS.log, so name order is date order.
+        constexpr std::size_t kMaxCrashChecks = 10;
+        const auto            files = CrashFiles(SIZE_MAX);
+        crashCount = files.size();
+        if (files.empty()) {
             logger::info("Bug report: no Crash Logger files in the SKSE log folder.");
             return;
         }
-        const auto name = Utf8(newest.front().filename());
-        if (name == Settings::Get().lastCrashSeen) {
-            logger::info("Bug report: newest crash log {} was checked before.", name);
+        const auto  newestName = Utf8(files.front().filename());
+        const auto& seen = Settings::Get().lastCrashSeen;
+        if (newestName == seen) {
+            logger::info("Bug report: newest crash log {} was checked before.", newestName);
             return;
         }
-        bool       ok = false;
-        const auto crash = ReadTail(newest.front(), 8u << 20, ok);
-        const auto check = Check(crash);
-        logger::info("Bug report: newest crash log {}: QSNO in the call stack: {}{}.", name, check.inStack.empty() ? "no" : "YES",
-            check.hasCallStack ? "" : " (no call stack in the file)");
+        std::string involved;
+        std::size_t checked = 0;
+        for (const auto& file : files) {
+            const auto name = Utf8(file.filename());
+            if (!seen.empty() && name <= seen) {
+                break;
+            }
+            if (checked++ == kMaxCrashChecks) {
+                logger::info("Bug report: stopped after {} crash logs (older ones are not checked).", kMaxCrashChecks);
+                break;
+            }
+            bool       ok = false;
+            const auto crash = ReadTail(file, 8u << 20, ok);
+            const auto check = Check(crash);
+            logger::info("Bug report: crash log {}: QSNO in the call stack: {}{}.", name, check.inStack.empty() ? "no" : "YES",
+                check.hasCallStack ? "" : " (no call stack in the file)");
+            if (check.Involved()) {
+                involved = name;
+                break;
+            }
+        }
         std::scoped_lock lock(mutex);
-        noticeCrash = name;
-        notice = check.Involved() ? Notice(name) : "";
+        noticeCrash = newestName;
+        notice = involved.empty() ? "" : Notice(involved);
     }
 
     // rc3 (VTL test B20, user: "The banner shouldn't disappear until the player dismisses it."): the notice is sent at
@@ -538,10 +600,18 @@ namespace QSO::BugReport
             std::scoped_lock lock(mutex);
             busy = creating;
         }
-        return std::format(R"({{"log":{},"previousLog":{},"crashes":{},"reports":{},"settings":{},"busy":{},"issue":{}}})",
+        return std::format(R"({{"log":{},"previousLog":{},"crashes":{},"reports":{},"settings":{},"busy":{},"issue":{},"crashCount":{}}})",
             Quests::JsonString(Utf8(skse / L"QuestSearchOverlay.log")), Quests::JsonString(Utf8(skse / L"QuestSearchOverlay-previous.log")),
             Quests::JsonString(Utf8(skse)), Quests::JsonString(Utf8(ReportsFolder())), Quests::JsonString(Utf8(Settings::UserFilePath())), busy,
-            Quests::JsonString(ReportZip::issueUrl));
+            Quests::JsonString(ReportZip::issueUrl), crashCount);
+    }
+
+    void OverlayShown(bool a_open)
+    {
+        overlayOpen = a_open;
+        if (a_open) {
+            StartFocusWatch();
+        }
     }
 
     bool OnCommand(const std::string& a_text)

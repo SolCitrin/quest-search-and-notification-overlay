@@ -1,8 +1,10 @@
 #pragma once
-// SolCitrinInput.h -- version 2 (2026-12-10). The ONE shared input-hook helper for every SolCitrin mod.
+// SolCitrinInput.h -- version 3 (2026-12-11). The ONE shared input-hook helper for every SolCitrin mod.
 // Rules: INPUT-HOOK-RULES.md. Copy this file into your mod's src/ unchanged; never edit a copy (change the master and
 // bump kVersion). Needs only Windows and the C++ std. Ships in public source: no private paths or names in here.
 // v2: comments only (no private path); code identical to v1.
+// v3: WriteVfunc no longer makes a data page executable (a vtable slot is data). Shared memory layout unchanged, so
+//     mods built with v1, v2 and v3 work side by side.
 //
 // What it gives you:
 //   WriteCall5   -- hook a 5-byte CALL safely while another thread may run it (stub first, previous target stored
@@ -22,7 +24,7 @@
 
 namespace SolCitrinInput
 {
-    inline constexpr std::uint32_t kVersion = 2;
+    inline constexpr std::uint32_t kVersion = 3;
 
     // ---------------------------------------------------------------------------------------------------- hooking
     // a_site: address of a 5-byte relative CALL (E8 xx xx xx xx). a_stub14: 14 bytes of executable memory within
@@ -107,10 +109,19 @@ namespace SolCitrinInput
         if (!a_slot || !a_thunk) {
             return false;
         }
+        // A vtable slot is data: read + write is enough. Only a page that is executable already keeps that right
+        // (protection covers the whole 4 KB page: taking it away would crash a thread running code there).
+        MEMORY_BASIC_INFORMATION page{};
+        if (!VirtualQuery(a_slot, &page, sizeof(page))) {
+            return false;
+        }
+        constexpr DWORD kExecutable = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+        const DWORD     writable = (page.Protect & kExecutable) ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
+
         a_storePrevious(*a_slot);
         std::atomic_thread_fence(std::memory_order_seq_cst);
         DWORD oldProtect = 0;
-        if (!VirtualProtect(a_slot, sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect)) {
+        if (!VirtualProtect(a_slot, sizeof(void*), writable, &oldProtect)) {
             return false;
         }
         InterlockedExchangePointer(reinterpret_cast<PVOID volatile*>(a_slot), const_cast<void*>(a_thunk));

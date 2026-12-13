@@ -1,6 +1,9 @@
 #include "View.h"
 #include "Boxes.h"
 #include "History.h"
+#if QSO_PART_QUESTS
+#    include "Notices.h"
+#endif
 #include "Settings.h"
 
 #include "PrismaUI_API.h"
@@ -27,7 +30,15 @@ namespace QSO::View
             SKSE::GetTaskInterface()->AddTask([text] {
                 unsigned long long idle = 0;
                 if (text.starts_with("toasts:idle:") && std::sscanf(text.c_str(), "toasts:idle:%llu", &idle) == 1) {
+#if QSO_PART_QUESTS
+                    if (Boxes::OnIdle(idle)) {
+                        Notices::OnPageIdle();
+                    }
+                } else if (text.starts_with("toasts:gone:") && std::sscanf(text.c_str(), "toasts:gone:%llu", &idle) == 1) {
+                    Notices::OnBoxGone(idle);  // 1.7.0-test10: another mod's notice left the screen
+#else
                     Boxes::OnIdle(idle);
+#endif
                 } else if (text == "history") {
                     Call("qsoHistory", History::Json());  // 0.17.0: the Notifications tab asks when it opens
                 } else if (text.starts_with("log:")) {

@@ -9,10 +9,15 @@
 #if QSO_PART_QUESTS
 #    include "Bounty.h"
 #    include "BugReport.h"
+#    include "ClashCheck.h"
 #    include "InputHook.h"
+#    include "ItemHighlight.h"
+#    include "Ready.h"
 #    include "Nearby.h"
+#    include "Notices.h"
 #    include "Overlay.h"
 #    include "Pins.h"
+#    include "QuestReader.h"
 #endif
 #include "B612.h"
 #include "Capture.h"
@@ -81,6 +86,9 @@ namespace
         }
         switch (a_msg->type) {
 #if QSO_PART_QUESTS
+        case SKSE::MessagingInterface::kPostLoad:
+            QSO::ItemHighlight::PostLoad();  // 1.7.0: QuickLoot IE's API (an API callback, no code patch)
+            break;
         case SKSE::MessagingInterface::kPreLoadGame:
             QSO::Bounty::Pause("a save is loading");  // 1.3.1: also a load from the pause menu, in game
             break;
@@ -88,9 +96,16 @@ namespace
         case SKSE::MessagingInterface::kPostLoadGame:
         case SKSE::MessagingInterface::kNewGame:
 #if QSO_PART_QUESTS
-            QSO::Overlay::OnGameLoaded();
-            QSO::Bounty::OnGameLoaded();  // 1.3.0: before Nearby, whose arrival check asks it
-            QSO::Nearby::OnGameLoaded();
+            QSO::Notices::OnInGame();  // at once: another mod may call QSNO_ShowNotice in this same message
+            // 1.7.0-test12: as one task. This message comes on the game's own thread, and everything below changes lists
+            // that the tasks use (areas, waiting boxes, bounties, the quest reader's caches).
+            SKSE::GetTaskInterface()->AddTask([] {
+                QSO::Overlay::OnGameLoaded();
+                QSO::Bounty::OnGameLoaded();  // 1.3.0: before Nearby, whose arrival check asks it
+                QSO::Nearby::OnGameLoaded();
+                QSO::Notices::OnGameLoaded();  // 1.7.0-test2: one-time update notices (after the game's own boxes are set up)
+                QSO::ItemHighlight::OnGameLoaded();  // 1.7.0: the wanted-item list, for the first QuickLoot popup
+            });
 #endif
             if (QSO::Boxes::CaptureHooked()) {
                 QSO::Capture::OnGameLoaded();
@@ -118,9 +133,17 @@ namespace
             // 1.6.1: the input hook is written at kInputLoaded (above) and passes keys through until SetReady() below.
             QSO::InputHook::RegisterMenuWatcher();
             QSO::Overlay::Initialize();
+            QSO::Quests::Initialize();  // 1.7.0-test7: the game functions the quest reader needs, looked up once
             QSO::Nearby::Install();
             QSO::Bounty::Install();  // 1.3.0: before the capture hook, which asks it about the game's bounty lines
             QSO::BugReport::DataLoaded();  // 1.6.0: the newest crash file, checked once for the crash notice
+            QSO::ClashCheck::Start();      // 1.7.0: is the close key used by something else? (worker thread)
+            QSO::Ready::LoadGatherFile();  // 1.7.0-test11: QuestSearchOverlay_GatherQuests.txt
+            QSO::ItemHighlight::DataLoaded();  // 1.7.0: marks on wanted items (a menu watcher; no code patch)
+            QSO::Settings::SetOnChanged([] {  // test3: after a Settings change
+                QSO::ClashCheck::OnSettingsChanged();
+                QSO::ItemHighlight::OnSettingsChanged();  // test8: Off works at once
+            });
 #endif
             QSO::Boxes::SetB612Present(QSO::B612::Detect());
             OpenCapture();  // 1.6.1 rc2: hooked at kInputLoaded; lines are taken from here (after Bounty, B612 and the view)
@@ -138,7 +161,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version = REL::Version{ 1, 6, 1, 0 },
+    .Version = REL::Version{ 1, 7, 0, 0 },
     .Name = QSO_PLUGIN_NAME ""sv,
     .Author = "SolCitrin"sv,
     .StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -172,7 +195,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
         QSO::Capture::LogEarlyBytes();
     }
 
-    // Reserved now. 14 bytes per hook: input dispatch (written at kInputLoaded), capture (kDataLoaded); 1.6.1 writes both
+    // Reserved now. 14 bytes per hook: input dispatch and capture (both written at kInputLoaded); 1.6.1 writes both
     // with SolCitrinInput::WriteCall5, which takes the same 14 bytes write_call took.
     SKSE::AllocTrampoline(64);
 

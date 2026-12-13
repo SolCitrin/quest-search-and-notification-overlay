@@ -1837,6 +1837,7 @@
     var value = key ? all[key] : 0;
     if (key === 'bGroupHeadings') { sortQuests(); render(true); }
     if (key === 'iTextScale' || key === 'bFullscreen') applyDisplay();  // 1.5.0
+    if (key === 'iLook' || key === 'bMovingLight') applySavedTheme();  // 1.8.0 (looks.js)
     if (key === 'bShowReady') {  // 1.4.0: on = the plugin reads READY afresh; off = tags and tab go at once
       if (value) send('refresh');
       else if (single === 'ready') single = '';
@@ -2661,7 +2662,6 @@
   // 1.7.0-test3: new values from the plugin without the "Back to the INI values." line (the clash check's result)
   window.qsoSettingsUpdate = function (json) {
     try { settingsValues = JSON.parse(json || '{}'); } catch (e) { return false; }
-    themeSaved = sv('iTheme', 0);
     applySavedTheme();  // 1.2.0: Reset to the INI changes the colours at once
     applyDisplay();  // 1.5.0
     if (!binding) followOpenKey();
@@ -2696,19 +2696,20 @@
     panel.style.minWidth = scale < 100 ? Math.round(Math.min(base * 74, window.innerWidth * 0.94)) + 'px' : '';
     panel.classList.toggle('full', sv('bFullscreen', 0) !== 0);
     panel.classList.toggle('big-text', scale >= 150);
+    window.qsoLooks.measure();  // 1.8.0: a look pins its line heights to the text size
   }
   window.addEventListener('resize', applyDisplay);
 
   function applySavedTheme() {
-    themeSaved = sv('iTheme', 0);
+    window.qsoLooks.use(settingsValues);  // 1.8.0: first the look, then its colours or the preset
+    themeSaved = window.qsoLooks.theme(settingsValues);
     if (typeof window.qsoTheme === 'function') window.qsoTheme(themeSaved);
   }
   function sendTheme(id) {
     if (themeSaveTimer) { clearTimeout(themeSaveTimer); themeSaveTimer = 0; }
     if (id === themeSaved) return;
     themeSaved = id;
-    settingsValues.iTheme = id;
-    send('settings:iTheme=' + id);
+    send('settings:' + window.qsoLooks.picked(settingsValues, id));  // iTheme=<id>; 1.8.0: or the look's own colours
     var saved = document.getElementById('s-saved');
     if (saved) {
       saved.textContent = 'Saved.';
@@ -2741,6 +2742,7 @@
   function buildLookGroup() {
     var g = textEl('div', 's-group s-look', '');
     g.appendChild(textEl('h2', '', 'Look'));
+    window.qsoLooks.rows(g, settingsValues, { row: row, button: button, ctl: ctl, set: setSetting });  // 1.8.0
     if (!THEMES) return g;
     var r = textEl('div', 's-row s-look-row', '');
     r.appendChild(textEl('span', 's-label', 'Colours'));

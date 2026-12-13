@@ -76,6 +76,9 @@ namespace QSO::Settings
                                                // at startup only if this is on then; switching it off works at once.
         bool          captureVerbose = false;  // [Capture] bCaptureVerbose (INI only): extra log lines (holds, view)
         int           theme = 0;               // 1.2.0 [Look] iTheme: the colour preset id (0..28; 0 = Thalmor)
+        int           look = 0;                // 1.8.0 [Look] iLook: 0 = Plain, else the number of a look folder (Look.h)
+        bool          lookColours = true;      // 1.8.0 bLookColours: a look with colours of its own uses those, not iTheme
+        bool          movingLight = true;      // 1.8.0 bMovingLight: a look may have a moving light and fade in (page only)
         int           lineSeconds = 6;         // [Capture] iLineSeconds, 1..60: each game line's box
         // Crime (1.3.0, INI section [Crime])
         bool          bountyArrive = true;     // bNotifyBountyArrive: "Wanted - The Rift: Bounty 50 gold" in a town of that hold
@@ -91,6 +94,7 @@ namespace QSO::Settings
     // plugin load.
     void Load();
     const Values& Get();
+    constexpr int kMaxLook = 999;  // 1.8.0: the highest look number
     // Any thread (the capture hook runs on the HUD's thread): bCaptureEnabled right now.
     bool CaptureOn() noexcept;
     // Any thread (QuickLoot IE's callbacks): iItemHighlight right now.

@@ -13,3 +13,4 @@ Sasspiria | Found that J opened QSNO while typing in another mod's window. Fixed
 [Feature requests]
 EliasMrDarkness | Asked for bigger text: the Text size setting. Added in 1.5.0.
 Ma7ice | Asked for notification boxes over menus: the Over menu style setting. Added in 1.5.0.
+SethSaidThat | Ideas for the overlay's style.

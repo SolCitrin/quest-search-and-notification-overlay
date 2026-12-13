@@ -1,6 +1,7 @@
 #include "ItemHighlight.h"
 
 #include "InputHook.h"
+#include "Look.h"
 #include "LootColour.h"
 #include "Overlay.h"
 #include "Pins.h"
@@ -138,6 +139,9 @@ namespace QSO::ItemHighlight
 
         std::uint32_t FrameColour()
         {
+            if (QSO::Look::OwnColours()) {
+                return QSO::Look::Mark();  // 1.8.0
+            }
             const auto id = static_cast<std::size_t>(std::max(0, Settings::Get().theme));
             return kFrameColours[id < std::size(kFrameColours) ? id : 0];
         }
@@ -1174,15 +1178,15 @@ namespace QSO::ItemHighlight
     void OnSettingsChanged()
     {
         static int  lastMode = -1;
-        static int  lastTheme = -1;
+        static auto lastColour = FrameColour();
         const int   mode = Settings::ItemHighlightMode();
-        const int   theme = Settings::Get().theme;
-        const bool  changed = mode != lastMode || theme != lastTheme;
+        const auto  colour = FrameColour();  // 1.8.0: a preset's, or the look's own
+        const bool  changed = mode != lastMode || colour != lastColour;
         if (mode == 0) {
             ForgetCursor();
         }
         lastMode = mode;
-        lastTheme = theme;
+        lastColour = colour;
         if (!changed) {
             return;
         }

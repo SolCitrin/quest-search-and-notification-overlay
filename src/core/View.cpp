@@ -21,7 +21,10 @@ namespace QSO::View
         {
             // May run under Prisma UI's own locks: no API calls here, only the flag and a task.
             domReady.store(true);
-            SKSE::GetTaskInterface()->AddTask([] { logger::info("Page loaded (DOM ready): boxes and the overlay can show now."); });
+            SKSE::GetTaskInterface()->AddTask([] {
+                logger::info("Page loaded (DOM ready): boxes and the overlay can show now.");
+                Call("qsoLook", Settings::PageJson());  // 1.8.0: the picked look, before the first box or opening
+            });
         }
 
         void OnCommand(const char* a_text)

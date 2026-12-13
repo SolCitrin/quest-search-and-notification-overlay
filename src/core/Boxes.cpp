@@ -1,4 +1,5 @@
 #include "Boxes.h"
+#include "Look.h"
 #include "History.h"
 #include "Settings.h"
 #include "View.h"
@@ -197,7 +198,7 @@ namespace QSO::Boxes
         {
             const auto& o = Settings::Get();
             View::Call("qsoToast", std::format(R"({{{}"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},{}}})", TestTag(), ++boxSeq,
-                                       o.boxPosition, QuestSeconds(a_fields), o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
+                                       o.boxPosition, QuestSeconds(a_fields), o.minBoxSeconds, o.boxScale, o.maxBoxes, Look::Theme(),
                                        o.mergeSame ? 1 : 0, o.longNoteTime ? 1 : 0, a_fields));
             pagePending = true;
         }
@@ -208,7 +209,7 @@ namespace QSO::Boxes
         {
             const auto& o = Settings::Get();
             View::Call("qsoToast", std::format(R"({{{}"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},"box":"game","fold":{},"text":{}}})",
-                                       TestTag(), ++boxSeq, o.boxPosition, LineSeconds(), o.minBoxSeconds, o.boxScale, o.maxBoxes, o.theme,
+                                       TestTag(), ++boxSeq, o.boxPosition, LineSeconds(), o.minBoxSeconds, o.boxScale, o.maxBoxes, Look::Theme(),
                                        o.mergeSame && !a_fold ? 1 : 0, o.longNoteTime ? 1 : 0, a_fold ? "true" : "false", JsonString(a_text)));
             pagePending = true;
         }

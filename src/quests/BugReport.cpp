@@ -2,6 +2,7 @@
 #include "BugReportText.h"
 #include "Boxes.h"
 #include "InputHook.h"
+#include "Look.h"
 #include "QuestReader.h"
 #include "ReportZip.h"
 #include "Settings.h"
@@ -258,7 +259,8 @@ namespace QSO::BugReport
             line(std::format("Over menu style: {} (iOverMenuStyle), merge identical boxes: {}", overStyles[std::clamp(v.overMenuStyle, 1, 3)], OnOff(v.mergeSame)));
             line(std::format("Game notifications as boxes: {} ([Capture] bEnabled), extra capture log lines: {}", OnOff(v.captureEnabled), OnOff(v.captureVerbose)));
             line(std::format("Crime: arriving with a bounty {}, bounty changes {}", OnOff(v.bountyArrive), OnOff(v.bountyChange)));
-            line(std::format("Colour preset id: {} ([Look] iTheme)", v.theme));
+            line(std::format("Colour preset id: {}, look: {}, its own colours: {}, moving light: {} ([Look] iTheme, iLook, bLookColours, bMovingLight)",
+                v.theme, Look::Name(), OnOff(Look::OwnColours()), OnOff(v.movingLight)));
             return s;
         }
 

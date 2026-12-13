@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "Look.h"
 
 #include <algorithm>
 #include <cctype>
@@ -35,6 +36,7 @@ namespace QSO::Settings
             "bNotifyBountyArrive", "bNotifyBountyChange", "iOverMenuStyle", "bMergeSame", "bGroupTimers", "iBountySeconds", "bLongNoteTime",
             "bRememberSearch", "bEscClears", "bKeyDismiss", "iDismissKey", "iDismissMod", "iDismissPadHold", "iDismissPadPress",
             "bWasdMoves", "iItemHighlight",  // 1.7.0-test8
+            "iLook", "bLookColours", "bMovingLight",  // 1.8.0 (Look.h)
             "bInterceptJournalKey", "iHotkey" };  // 1.7.0-test3: the open key rows ("Match vanilla keybind for journal", "Open key")
         // 1.5.0 R2: still read from a player's file written by the 1.5.0 test build (bBoxesOverMenus 0 -> style 1, 1 -> 2);
         // never written again. 1.7.0-test2: iDismissPadButton from 1.7.0-test1 (1 = LS + RS click -> hold LS, press RS).
@@ -181,6 +183,12 @@ namespace QSO::Settings
                 } else {
                     a_v.theme = static_cast<int>(a_value);
                 }
+            } else if (a_key == "ilook") {
+                a_v.look = Clamp(a_value, 0, kMaxLook);  // a missing folder is drawn as Plain; the choice is kept
+            } else if (a_key == "blookcolours") {
+                a_v.lookColours = a_value != 0;
+            } else if (a_key == "bmovinglight") {
+                a_v.movingLight = a_value != 0;
             } else if (a_key == "bnotifybountyarrive") {
                 a_v.bountyArrive = a_value != 0;
             } else if (a_key == "bnotifybountychange") {
@@ -303,6 +311,9 @@ namespace QSO::Settings
             if (a_key == "bCaptureEnabled") return a_v.captureEnabled;
             if (a_key == "iLineSeconds") return a_v.lineSeconds;
             if (a_key == "iTheme") return a_v.theme;
+            if (a_key == "iLook") return a_v.look;
+            if (a_key == "bLookColours") return a_v.lookColours;
+            if (a_key == "bMovingLight") return a_v.movingLight;
             if (a_key == "bNotifyBountyArrive") return a_v.bountyArrive;
             if (a_key == "bNotifyBountyChange") return a_v.bountyChange;
             if (a_key == "bRememberSearch") return a_v.rememberSearch;
@@ -376,11 +387,11 @@ namespace QSO::Settings
             logger::info("Settings ({}): bInterceptJournalKey={} bOpenOnMap={} bGroupHeadings={} bShowReady={} iTextScale={} bFullscreen={} iHotkey=0x{:02X} bShowCompleted={} bRememberSearch={} bEscClears={} bWasdMoves={} iItemHighlight={} bKeyDismiss={} iDismissKey=0x{:02X} iDismissMod={} iDismissPadHold={} iDismissPadPress={} "
                          "iMaxObjectives={} bNotifyArrive={} bNotifyLeave={} bNotifyNearby={} iNearbyRadius={} "
                          "bNearbyIncludeMisc={} iNearbyCooldown={} bNotifyUpdates={} iBoxStyle={} iBoxPosition={} "
-                         "iBoxSeconds={} iBoxScale={} iMaxBoxes={} iMinBoxSeconds={} iOverMenuStyle={} bMergeSame={} bGroupTimers={} iBountySeconds={} bLongNoteTime={} [Capture] bEnabled={} bCaptureVerbose={} iLineSeconds={} [Look] iTheme={} "
+                         "iBoxSeconds={} iBoxScale={} iMaxBoxes={} iMinBoxSeconds={} iOverMenuStyle={} bMergeSame={} bGroupTimers={} iBountySeconds={} bLongNoteTime={} [Capture] bEnabled={} bCaptureVerbose={} iLineSeconds={} [Look] iTheme={} iLook={} bLookColours={} bMovingLight={} "
                          "[Crime] bNotifyBountyArrive={} bNotifyBountyChange={} iBountyCostLogMinutes={}",
                 a_when, v.interceptJournalKey, v.openOnMap, v.groupHeadings, v.showReady, v.textScale, v.fullscreen, v.hotkey, v.showCompleted, v.rememberSearch, v.escClears, v.wasdMoves, v.itemHighlight, v.keyDismiss, v.dismissKey, v.dismissMod, v.padHold, v.padPress, v.maxObjectives, v.notifyArrive,
                 v.notifyLeave, v.notifyNear, v.nearbyRadius, v.nearbyMisc, v.nearbyCooldown, v.notifyUpdates, v.boxStyle,
-                v.boxPosition, v.boxSeconds, v.boxScale, v.maxBoxes, v.minBoxSeconds, v.overMenuStyle, v.mergeSame, v.groupTimers, v.bountySeconds, v.longNoteTime, v.captureEnabled, v.captureVerbose, v.lineSeconds, v.theme,
+                v.boxPosition, v.boxSeconds, v.boxScale, v.maxBoxes, v.minBoxSeconds, v.overMenuStyle, v.mergeSame, v.groupTimers, v.bountySeconds, v.longNoteTime, v.captureEnabled, v.captureVerbose, v.lineSeconds, v.theme, v.look, v.lookColours, v.movingLight,
                 v.bountyArrive, v.bountyChange, v.bountyLogMinutes);
         }
     }
@@ -556,6 +567,7 @@ namespace QSO::Settings
         out += std::format(R"(,"sClashWith":"{}","bKeyOffByCheck":{},"iClashCombo":{})", with, g_values.keyOffByCheck ? 1 : 0,
             g_values.clashCheckedCombo);
         out += std::format(R"(,"sQuickLoot":"{}")", g_quickLoot.load());  // 1.7.0-test11: for "Mark quest items"
+        out += std::format(R"(,"looks":{})", Look::Json());  // 1.8.0
         return out + "}";
     }
 }

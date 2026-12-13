@@ -3,6 +3,7 @@
 // town messages, notes, pins) + capture (the game's white notification lines as boxes). QSO_PARTS=all builds all three
 // into QuestSearchOverlay.dll; QSO_PARTS=notify builds core + capture into HUDNotificationReplacer.dll (not shipped).
 #include "Boxes.h"
+#include "Look.h"
 #include "Settings.h"
 #include "View.h"
 
@@ -161,7 +162,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version = REL::Version{ 1, 7, 0, 0 },
+    .Version = REL::Version{ 1, 8, 0, 0 },
     .Name = QSO_PLUGIN_NAME ""sv,
     .Author = "SolCitrin"sv,
     .StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -187,6 +188,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
         QSO_PART_QUESTS ? "core + quests + capture" : "core + capture");
 
     QSO::Settings::Load();
+    QSO::Look::Load();  // 1.8.0
 #if QSO_PART_QUESTS
     QSO::BugReport::SetSkseVersion(a_skse->SKSEVersion());  // 1.6.0: for the bug report's summary.txt
     QSO::Pins::Install();  // 0.13.0: pinned quests in the co-save (callbacks must be set during plugin load)

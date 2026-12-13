@@ -1,0 +1,26 @@
+; The Hold: a look for Quest Search and Notification Overlay (QSNO), drawn by SolCitrin. Needs QSNO 1.8.0 or newer.
+; Pick it in QSNO: Settings > Display > Look. To take it out, delete this folder: QSNO then draws Plain.
+; Fonts: Cinzel and Jost, both under the SIL Open Font License (Cinzel-OFL.txt, Jost-OFL.txt).
+id=1
+name=The Hold
+tip=Silver and gold on dark glass
+moving=1
+; the look's own colours: the panel, the silver accent, and gold (mark) for what is active
+bg=#090a0d
+accent=#e6e6e6
+ink=#f2f2f2
+muted=#a8a8a8
+warn=#e07a6a
+mark=#e0a84e
+; how strong the tints and lines are (0 to 1)
+strength.alpha=0.90
+strength.soft=0.09
+strength.line=0.24
+strength.faint=0.10
+strength.mid=0.40
+strength.strong=0.46
+strength.field=0.04
+strength.fieldHi=0.07
+; text sizes (in hundredths of the normal size) whose rows keep the height they have in Plain; m = a line with a mark in it,
+; i = a text field, h = a title with a button beside it, t = a quest's name with a tag beside it
+pin=66,68,70,72,74,74m,76,78,80,82,84,84m,86,88,90,92,95,100,100i,106,106m,106t,120,130,130h,155,155h

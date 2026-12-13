@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">
+	<moduleName>Quest Search and Notification Overlay</moduleName>
+	<requiredInstallFiles>
+		<folder source="Core" destination="" />
+	</requiredInstallFiles>
+	<installSteps order="Explicit">
+		<installStep name="Install">
+			<optionalFileGroups order="Explicit">
+				<group name="Quest Search and Notification Overlay" type="SelectAll">
+					<plugins order="Explicit">
+						<plugin name="Main files (always installed)">
+							<description>The quest overlay and the notification boxes. These files are always installed.
+
+Press J (or Start on a controller) in game to open the overlay. Hold Start for the game's own pause menu.
+
+Below is one choice for TweenMenu Overhaul. If you don't use that mod, keep "I don't use TweenMenu Overhaul".</description>
+							<conditionFlags>
+								<flag name="QSNO_Core">On</flag>
+							</conditionFlags>
+							<typeDescriptor>
+								<type name="Required" />
+							</typeDescriptor>
+						</plugin>
+					</plugins>
+				</group>
+				<group name="TweenMenu Overhaul" type="SelectExactlyOne">
+					<plugins order="Explicit">
+						<plugin name="I don't use TweenMenu Overhaul">
+							<description>Installs nothing extra. Pick this if you don't have TweenMenu Overhaul.</description>
+							<conditionFlags>
+								<flag name="QSNO_TweenMenu">None</flag>
+							</conditionFlags>
+							<typeDescriptor>
+								<dependencyType>
+									<defaultType name="Recommended" />
+									<patterns>
+										<pattern>
+											<dependencies operator="And">
+												<fileDependency file="SKSE\Plugins\TweenMenuOverhaul.dll" state="Active" />
+											</dependencies>
+											<type name="Optional" />
+										</pattern>
+									</patterns>
+								</dependencyType>
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Replace its Quests entry">
+							<description>TweenMenu Overhaul's QUESTS entry opens this overlay instead of the vanilla journal, with the same name, icon and place.
+
+This mod must load after (below) TweenMenu Overhaul in your mod list so its file wins. Mod Organizer 2 does that if TweenMenu Overhaul was installed first; Vortex asks you which mod wins: pick this one.
+
+Changes nothing in TweenMenu Overhaul itself. Needs TweenMenu Overhaul 1.2.1 or newer.</description>
+							<files>
+								<folder source="TweenMenu Overhaul - Replace" destination="" />
+							</files>
+							<typeDescriptor>
+								<dependencyType>
+									<defaultType name="Optional" />
+									<patterns>
+										<pattern>
+											<dependencies operator="And">
+												<fileDependency file="SKSE\Plugins\TweenMenuOverhaul.dll" state="Active" />
+											</dependencies>
+											<type name="Recommended" />
+										</pattern>
+									</patterns>
+								</dependencyType>
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Add a separate QUEST SEARCH entry">
+							<description>Keeps TweenMenu Overhaul's QUESTS entry (the vanilla journal) and adds a new QUEST SEARCH entry right after it that opens this overlay.
+
+No file conflict, so the order in your mod list does not matter. Needs TweenMenu Overhaul 1.2.1 or newer.</description>
+							<files>
+								<folder source="TweenMenu Overhaul - Add" destination="" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+					</plugins>
+				</group>
+			</optionalFileGroups>
+		</installStep>
+	</installSteps>
+</config>

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(QuestSearchOverlay VERSION 1.7.0 LANGUAGES CXX RC)
+project(QuestSearchOverlay VERSION 1.8.0 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "QuestSearchOverlay requires Windows x64")
@@ -31,6 +31,15 @@ add_compile_definitions(SKYRIM_SUPPORT_AE)
 # std::source_location for every log call). Applies to CommonLib too, so it is set before add_subdirectory.
 file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}" QSO_TRIM_PREFIX)
 add_compile_options("/d1trimfile:${QSO_TRIM_PREFIX}")
+# 1.8.0: the same for the folder that holds deps\, when that is not this one (a git worktree uses the main folder's copy).
+if(QSO_COMMONLIB_DIR)
+    cmake_path(GET QSO_COMMONLIB_DIR PARENT_PATH QSO_DEPS_HOME)
+    cmake_path(GET QSO_DEPS_HOME PARENT_PATH QSO_DEPS_HOME)
+    cmake_path(NATIVE_PATH QSO_DEPS_HOME QSO_DEPS_HOME)
+    if(NOT QSO_DEPS_HOME STREQUAL QSO_TRIM_PREFIX)
+        add_compile_options("/d1trimfile:${QSO_DEPS_HOME}")
+    endif()
+endif()
 add_subdirectory("${QSO_COMMONLIB_DIR}" "${CMAKE_BINARY_DIR}/commonlib" EXCLUDE_FROM_ALL)
 
 # Two parts. all = core + quests + capture -> QuestSearchOverlay.dll (shipped).
@@ -38,7 +47,7 @@ add_subdirectory("${QSO_COMMONLIB_DIR}" "${CMAKE_BINARY_DIR}/commonlib" EXCLUDE_
 # not shipped).
 set(QSO_PARTS "all" CACHE STRING "all (quests + game notifications) or notify (game notifications only)")
 set_property(CACHE QSO_PARTS PROPERTY STRINGS all notify)
-set(QSO_CORE_SOURCES src/main.cpp src/core/View.cpp src/core/Boxes.cpp src/core/Settings.cpp src/core/History.cpp)
+set(QSO_CORE_SOURCES src/main.cpp src/core/View.cpp src/core/Boxes.cpp src/core/Settings.cpp src/core/Look.cpp src/core/History.cpp)
 set(QSO_CAPTURE_SOURCES src/capture/Capture.cpp src/capture/B612.cpp)
 set(QSO_QUEST_SOURCES src/quests/InputHook.cpp src/quests/QuestReader.cpp src/quests/Overlay.cpp src/quests/Nearby.cpp
     src/quests/Pins.cpp src/quests/Bounty.cpp src/quests/Ready.cpp src/quests/BugReport.cpp

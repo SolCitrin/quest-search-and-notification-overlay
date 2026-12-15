@@ -84,7 +84,7 @@ h1 { margin: 0; font-size: 1.55rem; letter-spacing: 0.22em; text-transform: uppe
 }
 .chip.on { color: var(--ink); border-color: var(--gold); background: var(--gold-soft); }
 .chip:hover { border-color: var(--gold); }
-.chip.action { color: var(--ink); border-style: dashed; }
+.chip.action { color: var(--ink); }  /* 1.9.0: a full line; it was dashed, and the two UI mods draw dashes differently */
 .chip:disabled { opacity: 0.4; cursor: default; }
 .chip.dim { opacity: 0.45; }
 .chip.nearby.warm { color: var(--ink); border-color: var(--line-strong); }
@@ -94,6 +94,14 @@ h1 { margin: 0; font-size: 1.55rem; letter-spacing: 0.22em; text-transform: uppe
   0%, 100% { box-shadow: 0 0 0.225rem var(--glow-lo); }
   50% { box-shadow: 0 0 1.05rem var(--glow-hi); }
 }
+/* 1.9.0: "Untrack all" turns into "Are you sure?" and glows. Both texts stand in it unseen, so it is always as wide as the
+   longer one and nothing beside it moves. "Moving light" off (a look's own setting): it glows without pulsing. */
+#untrackall { text-align: center; }
+#untrackall::before, #untrackall::after { display: block; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
+#untrackall::before { content: "Untrack all"; }
+#untrackall::after { content: "Are you sure?"; }
+#untrackall.ask { color: var(--gold); border-color: var(--gold); background: var(--gold-soft); animation: qso-glow 1.6s ease-in-out infinite; }
+.look-still #untrackall.ask { animation: none; box-shadow: 0 0 0.8rem var(--glow-hi); }
 #status { margin-left: auto; color: var(--muted); font-size: 0.78rem; }
 
 .columns { display: flex; gap: 1rem; min-height: 0; flex: 1 1 auto; }
@@ -259,6 +267,12 @@ kbd { border: 1px solid var(--line); padding: 0 0.28rem; margin-right: 0.15rem; 
 .s-row { display: flex; align-items: center; gap: 0.8rem; margin: 0.35rem 0; }
 .s-label { width: 13rem; flex-shrink: 0; font-size: 0.9rem; }
 .s-hint { color: var(--muted); font-size: 0.74rem; opacity: 0.85; }
+/* 1.9.0: the long explanations: a "?" after the label, the tip while the mouse or the ring is on the row (overlay.js) */
+.s-q { display: inline-block; width: 1.25em; margin-left: 0.6em; border: 1px solid var(--line); border-radius: 50%; color: var(--muted);
+  font-size: 0.62rem; line-height: 1.15em; text-align: center; vertical-align: 0.12em; }
+.s-row.tipped .s-q { color: var(--gold); border-color: var(--gold); }
+.s-tipbox { position: absolute; z-index: 10; padding: 0.4rem 0.65rem 0.45rem; background: var(--panel-solid); border: 1px solid var(--line-strong);
+  color: var(--ink); font-size: 0.8rem; line-height: 1.4; pointer-events: none; }
 /* 1.7.0 Thank You tab: two scroll windows side by side, a line between them */
 .s-thanks-intro { margin: 0; font-size: 0.9rem; }
 .s-row.s-thanks { align-items: stretch; gap: 0; margin: 0; min-height: 0; }

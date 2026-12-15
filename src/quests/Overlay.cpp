@@ -11,8 +11,11 @@
 #include "Boxes.h"
 #include "View.h"
 
+#include <chrono>
 #include <fstream>
 #include <iterator>
+#include <thread>
+#include <utility>
 
 namespace QSO::Overlay
 {
@@ -238,7 +241,7 @@ namespace QSO::Overlay
             const auto ui = RE::UI::GetSingleton();
             const bool mapOpen = ui && ui->IsMenuOpen(RE::MapMenu::MENU_NAME);
             Close(mapOpen ? "Show on map, map already open" : "Show on map");
-            SKSE::GetTaskInterface()->AddTask([target, mapOpen] {
+            View::AfterUnfocus([target, mapOpen] {
                 const bool sent = Quests::ShowOnMap(target);
                 logger::info("Show on map: {} for reference {:08X}.",
                     !sent   ? "FAILED (handler faulted or not AE)" :
@@ -299,6 +302,12 @@ namespace QSO::Overlay
             View::Call("qsoThanks", Quests::JsonString(text));
         }
 
+        // 1.9.0 (Magelight UI only): the page lost the keyboard, or never got it. Without it the overlay is of no use.
+        void OnFocusLost(const std::string& a_why)
+        {
+            Close(std::format("{}: {}", View::HostName(), a_why).c_str());
+        }
+
         bool OnCommand(const std::string& text)
         {
             if (itemList.load() && (text == "toasttest" || text.starts_with("map:") || text.starts_with("gamemenu:"))) {
@@ -331,7 +340,7 @@ namespace QSO::Overlay
                 // 1.1.0: the SYSTEM / GENERAL STATS entries: close, then the vanilla Journal Menu on that tab.
                 const bool system = text == "gamemenu:system";
                 Close(system ? "SYSTEM entry" : "GENERAL STATS entry");
-                SKSE::GetTaskInterface()->AddTask([system] {
+                View::AfterUnfocus([system] {
                     InputHook::OpenGameMenu(system ? 2 : 1, system ? "SYSTEM entry" : "GENERAL STATS entry");
                 });
             } else {
@@ -341,13 +350,48 @@ namespace QSO::Overlay
         }
     }
 
+    static void TellMissing();
+
     void Initialize()
     {
         View::SetCommandHandler(OnCommand);
+        View::SetFocusLostHandler(OnFocusLost);
+        View::SetHostFailedHandler(TellMissing);
         ResolveMiscSwitch();
         if (!View::Exists()) {
-            logger::error("No view: J will keep writing the quest list to the log instead.");
+            logger::error("No view: J opens the game's own journal.");
         }
+    }
+
+    // 1.9.0: what the player reads when no UI mod can show the window (View::Missing has the reason).
+    static std::string MissingText()
+    {
+        if (View::PrismaNext()) {
+            return "Quest Search and Notification Overlay cannot show its window right now.\n\n" + View::Missing() +
+                   "\n\nYou also have Prisma UI. Restart the game, and the overlay uses Prisma UI. Until then its key opens the game's own "
+                   "journal.\n\nTo try Magelight UI again later: Settings > Display > UI mod.";
+        }
+        if (View::HostNumber() != 0) {  // there was one, the only one, and it failed
+            return "Quest Search and Notification Overlay cannot show its window right now.\n\n" + View::Missing() +
+                   "\n\nRestart the game to try again. If it keeps happening, install Prisma UI: the overlay uses it when Magelight UI "
+                   "cannot be used. Until then its key opens the game's own journal.";
+        }
+        return "Quest Search and Notification Overlay needs Prisma UI or Magelight UI to draw its window, and neither can be "
+               "used.\n\n" + View::Missing() + "\n\nInstall one of them. Until then the game's own journal and notifications are used.";
+    }
+
+    // 1.9.0: once per game session, a few seconds after the first save has loaded (over the loading screen it would be lost)
+    // or after Magelight UI failed later.
+    static void TellMissing()
+    {
+        static bool told = false;
+        if (loadId == 0 || std::exchange(told, true)) {
+            return;  // no save loaded yet: OnGameLoaded comes back here
+        }
+        std::thread([] {
+            std::this_thread::sleep_for(std::chrono::seconds(3));
+            SKSE::GetTaskInterface()->AddTask([] { RE::DebugMessageBox(MissingText().c_str()); });
+        }).detach();
     }
 
     bool IsOpen() noexcept { return open.load(); }
@@ -358,6 +402,9 @@ namespace QSO::Overlay
     {
         ++loadId;
         Quests::ClearCache();
+        if (!View::Exists()) {
+            TellMissing();
+        }
     }
 
     void CountBlocked(unsigned a_events) noexcept { blocked += a_events; }
@@ -365,13 +412,20 @@ namespace QSO::Overlay
     // a_item: "" = a normal opening, else the page's "item" member (OpenForItem).
     static void DoOpen(bool a_byPad, const char* a_why, const std::string& a_item)
     {
+        const bool magelightFailed = View::HostNumber() == 2 && !View::CanOpen();
+        if ((!View::Exists() || magelightFailed) && InputHook::GameMenuAvailable()) {
+            // 1.9.0: no Prisma UI and no Magelight UI, or it cannot show the page: the key is not lost, the game's journal opens
+            logger::info("No UI mod draws the overlay: opening the game's own journal instead.");
+            InputHook::OpenGameMenu(0, "no UI mod");
+            return;
+        }
         static bool firstDump = true;
         const auto  snapshot = Quests::Read();
         Quests::DumpToLog(snapshot, firstDump);  // full rows once per session, then summary lines only
         firstDump = false;
         MiscSwitchCheckOnOpen(snapshot);
 
-        if (!View::Ready()) {
+        if (!View::CanOpen()) {
             logger::warn("Overlay not ready (view {}, page loaded {}); quest list written to the log only.", View::Exists(),
                 View::Ready());
             RE::SendHUDMessage::ShowHUDMessage("Quest Search and Notification Overlay: overlay not ready, see log");
@@ -381,7 +435,7 @@ namespace QSO::Overlay
             return;
         }
         if (View::OtherViewHasFocus()) {
-            logger::info("Overlay not opened: another PrismaUI view has focus.");
+            logger::info("Overlay not opened: another mod's page has focus.");
             return;
         }
         blocked.store(0);
@@ -392,7 +446,7 @@ namespace QSO::Overlay
             open.store(false);
             itemList.store(false);
             Boxes::SetPanelOpen(false);
-            logger::error("PrismaUI refused focus; overlay closed again.");
+            logger::error("{} refused focus; overlay closed again.", View::HostName());
             return;
         }
         // {"build":..,"journalKey":<DirectInput scan code>,"list":{"valid":..,"problem":..,"quests":[...]}}

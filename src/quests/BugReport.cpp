@@ -267,6 +267,7 @@ namespace QSO::BugReport
         struct GameInfo
         {
             std::string game, skse, state, settings;
+            bool        magelight = false;  // 1.9.0: Magelight UI is installed
         };
 
         // rc2 (NPCB review finding 2): the page hears "Opened ..." only after ShellExecute said it worked.
@@ -327,6 +328,7 @@ namespace QSO::BugReport
             // Game side, main thread.
             GameInfo info;
             info.game = REL::Module::get().version().string(".");
+            info.magelight = GetModuleHandleW(L"Magelight.dll") != nullptr;
             {
                 std::scoped_lock lock(mutex);
                 info.skse = SkseVersionText(skseVersion);
@@ -334,9 +336,9 @@ namespace QSO::BugReport
             info.settings = SettingsInWords(Settings::Get());
             const bool tween = fs::exists("Data/SKSE/Plugins/TweenMenuOverhaul.dll");
             info.state = std::format(
-                "  Page loaded: {}\r\n  Game notifications hook: {}\r\n  B612 NotificationManager found: {}\r\n  Game menu entries (System, General Stats): {}\r\n"
+                "  Page loaded: {}\r\n  Page drawn by: {}\r\n  Game notifications hook: {}\r\n  B612 NotificationManager found: {}\r\n  Game menu entries (System, General Stats): {}\r\n"
                 "  Journal key (scan code): 0x{:02X}\r\n  TweenMenu Overhaul (TweenMenuOverhaul.dll) found: {}\r\n",
-                View::Ready() ? "yes" : "NO", Boxes::CaptureHooked() ? "in" : "not in", Boxes::B612Present() ? "yes" : "no",
+                View::Ready() ? "yes" : "NO", View::HostName(), Boxes::CaptureHooked() ? "in" : "not in", Boxes::B612Present() ? "yes" : "no",
                 InputHook::GameMenuAvailable() ? "available" : "NOT available on this game version", InputHook::CurrentJournalKey(), tween ? "yes" : "no");
 
             std::thread([info = std::move(info)] {
@@ -390,6 +392,12 @@ namespace QSO::BugReport
                         for (const auto& l : c.prismaInStack) {
                             crashes += "      " + ScrubUser(l, user) + "\r\n";
                         }
+                        if (info.magelight) {  // 1.9.0: only where Magelight UI is installed
+                            crashes += std::string("    Magelight UI in the call stack: ") + (c.magelightInStack.empty() ? "no" : "yes") + "\r\n";
+                            for (const auto& l : c.magelightInStack) {
+                                crashes += "      " + ScrubUser(l, user) + "\r\n";
+                            }
+                        }
                     }
                     if (crashes.empty()) {
                         crashes = "  No Crash Logger files (crash-*.log) found in the SKSE log folder.\r\n";
@@ -405,6 +413,11 @@ namespace QSO::BugReport
                     summary += "  Skyrim: " + info.game + "\r\n";
                     summary += "  SKSE: " + (!info.skse.empty() ? info.skse : skseLine.empty() ? std::string("unknown") : ScrubUser(skseLine, user)) + "\r\n";
                     summary += "  Prisma UI: " + (prismaLine.empty() ? std::string("unknown (PrismaUI.log not found)") : PrismaVersion(prismaLine)) + "\r\n";
+                    if (info.magelight) {
+                        const auto line = FirstLineWith(ReadTail(skse / L"Magelight.log", 4u << 20, ok), "Magelight v");
+                        const auto at = line.find("Magelight v");
+                        summary += "  Magelight UI: " + (at == std::string::npos ? std::string("installed, version unknown") : line.substr(at + 11, line.find(' ', at + 11) - at - 11)) + "\r\n";
+                    }
                     summary += "  QSNO has no plugin file (.esp) and no Papyrus scripts, so there is no load slot or Papyrus log to report.\r\n\r\n";
                     summary += "QSNO state now\r\n" + info.state + "\r\n";
                     summary += "QSNO settings (the Settings page and QuestSearchOverlay.ini together)\r\n" + info.settings + "\r\n";

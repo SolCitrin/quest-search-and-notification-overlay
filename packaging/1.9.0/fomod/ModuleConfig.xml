@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">
+	<moduleName>Quest Search and Notification Overlay</moduleName>
+	<requiredInstallFiles>
+		<folder source="Core" destination="" />
+	</requiredInstallFiles>
+	<installSteps order="Explicit">
+		<installStep name="Install">
+			<optionalFileGroups order="Explicit">
+				<group name="Quest Search and Notification Overlay" type="SelectAll">
+					<plugins order="Explicit">
+						<plugin name="Main files (always installed)">
+							<description>The quest overlay and the notification boxes. These files are always installed.
+
+Press J (or Start on a controller) in game to open the overlay. Hold Start for the game's own pause menu.
+
+Below is one choice for TweenMenu Overhaul. If you don't use that mod, keep "I don't use TweenMenu Overhaul".</description>
+							<conditionFlags>
+								<flag name="QSNO_Core">On</flag>
+							</conditionFlags>
+							<typeDescriptor>
+								<type name="Required" />
+							</typeDescriptor>
+						</plugin>
+					</plugins>
+				</group>
+				<group name="TweenMenu Overhaul" type="SelectExactlyOne">
+					<plugins order="Explicit">
+						<plugin name="I don't use TweenMenu Overhaul">
+							<description>Installs nothing extra. Pick this if you don't have TweenMenu Overhaul.</description>
+							<conditionFlags>
+								<flag name="QSNO_TweenMenu">None</flag>
+							</conditionFlags>
+							<typeDescriptor>
+								<dependencyType>
+									<defaultType name="Recommended" />
+									<patterns>
+										<pattern>
+											<dependencies operator="And">
+												<fileDependency file="SKSE\Plugins\TweenMenuOverhaul.dll" state="Active" />
+											</dependencies>
+											<type name="Optional" />
+										</pattern>
+									</patterns>
+								</dependencyType>
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Replace its Quests entry">
+							<description>TweenMenu Overhaul's QUESTS entry opens this overlay instead of the vanilla journal, with the same name, icon and place.
+
+This mod must load after (below) TweenMenu Overhaul in your mod list so its file wins. Mod Organizer 2 does that if TweenMenu Overhaul was installed first; Vortex asks you which mod wins: pick this one.
+
+Changes nothing in TweenMenu Overhaul itself. Needs TweenMenu Overhaul 1.2.1 or newer.</description>
+							<files>
+								<folder source="TweenMenu Overhaul - Replace" destination="" />
+							</files>
+							<typeDescriptor>
+								<dependencyType>
+									<defaultType name="Optional" />
+									<patterns>
+										<pattern>
+											<dependencies operator="And">
+												<fileDependency file="SKSE\Plugins\TweenMenuOverhaul.dll" state="Active" />
+											</dependencies>
+											<type name="Recommended" />
+										</pattern>
+									</patterns>
+								</dependencyType>
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Add a separate QUEST SEARCH entry">
+							<description>Keeps TweenMenu Overhaul's QUESTS entry (the vanilla journal) and adds a new QUEST SEARCH entry right after it that opens this overlay.
+
+No file conflict, so the order in your mod list does not matter. Needs TweenMenu Overhaul 1.2.1 or newer.</description>
+							<files>
+								<folder source="TweenMenu Overhaul - Add" destination="" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+					</plugins>
+				</group>
+			</optionalFileGroups>
+		</installStep>
+		<!-- Hidden when the mod manager can see that exactly one of the two UI mods is there. Some managers cannot see DLL files
+		     at all and call both missing: then the page shows, and its text says when it matters. -->
+		<installStep name="UI mod">
+			<visible operator="Or">
+				<dependencies operator="And">
+					<fileDependency file="SKSE\Plugins\PrismaUI.dll" state="Active" />
+					<fileDependency file="SKSE\Plugins\Magelight.dll" state="Active" />
+				</dependencies>
+				<dependencies operator="And">
+					<fileDependency file="SKSE\Plugins\PrismaUI.dll" state="Missing" />
+					<fileDependency file="SKSE\Plugins\Magelight.dll" state="Missing" />
+				</dependencies>
+			</visible>
+			<optionalFileGroups order="Explicit">
+				<group name="If you have both Prisma UI and Magelight UI, which one should draw the overlay?" type="SelectExactlyOne">
+					<plugins order="Explicit">
+						<plugin name="Prisma UI (recommended)">
+							<description>Keep this if you are not sure, or if you have only one of the two: the overlay uses the one you have, whatever you pick here. It needs at least one of them.
+
+The overlay has always run on Prisma UI, and it is tested with it the most.
+
+To switch later: open the overlay in game, then Settings, Display, UI mod, and restart the game. A choice made there counts more than this one.</description>
+							<files>
+								<folder source="UI mod - Prisma UI" destination="" />
+							</files>
+							<typeDescriptor>
+								<type name="Recommended" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Magelight UI">
+							<description>The overlay, the boxes and the keys are the same. The differences:
+
+- Right after loading a save, you may see the game's own notifications for a few seconds instead of the boxes.
+- In some setups the mouse cursor gets faster each time a window opens, and it can freeze with a Japanese keyboard (IME). Both are known issues of Magelight UI.
+
+Needs Magelight UI 1.10.0 or newer. To switch later: open the overlay in game, then Settings, Display, UI mod, and restart the game. A choice made there counts more than this one.</description>
+							<files>
+								<folder source="UI mod - Magelight UI" destination="" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+					</plugins>
+				</group>
+			</optionalFileGroups>
+		</installStep>
+	</installSteps>
+</config>

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(QuestSearchOverlay VERSION 1.8.0 LANGUAGES CXX RC)
+project(QuestSearchOverlay VERSION 1.9.0 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "QuestSearchOverlay requires Windows x64")
@@ -47,7 +47,16 @@ add_subdirectory("${QSO_COMMONLIB_DIR}" "${CMAKE_BINARY_DIR}/commonlib" EXCLUDE_
 # not shipped).
 set(QSO_PARTS "all" CACHE STRING "all (quests + game notifications) or notify (game notifications only)")
 set_property(CACHE QSO_PARTS PROPERTY STRINGS all notify)
-set(QSO_CORE_SOURCES src/main.cpp src/core/View.cpp src/core/Boxes.cpp src/core/Settings.cpp src/core/Look.cpp src/core/History.cpp)
+set(QSO_CORE_SOURCES src/main.cpp src/core/View.cpp src/core/HostPrisma.cpp src/core/Boxes.cpp src/core/Settings.cpp src/core/Look.cpp src/core/History.cpp)
+# 1.9.0: the page can run on Prisma UI or on Magelight UI. Magelight's SDK header (MIT, the MagelightUI repository of Severause,
+# api/MagelightUI_API.h) belongs in src/core; without it only the Prisma UI half is built (not for a release).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/MagelightUI_API.h")
+    set(QSO_HOST_MAGELIGHT 1)
+    list(APPEND QSO_CORE_SOURCES src/core/HostMagelight.cpp)
+else()
+    set(QSO_HOST_MAGELIGHT 0)
+    message(WARNING "src/core/MagelightUI_API.h is missing: building for Prisma UI only")
+endif()
 set(QSO_CAPTURE_SOURCES src/capture/Capture.cpp src/capture/B612.cpp)
 set(QSO_QUEST_SOURCES src/quests/InputHook.cpp src/quests/QuestReader.cpp src/quests/Overlay.cpp src/quests/Nearby.cpp
     src/quests/Pins.cpp src/quests/Bounty.cpp src/quests/Ready.cpp src/quests/BugReport.cpp
@@ -86,6 +95,7 @@ target_precompile_headers(${QSO_TARGET} PRIVATE src/PCH.h)
 target_compile_definitions(${QSO_TARGET} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
     QSO_VERSION_STRING="${PROJECT_VERSION}"
     QSO_PART_QUESTS=${QSO_PART_QUESTS}
+    QSO_HOST_MAGELIGHT=${QSO_HOST_MAGELIGHT}
     QSO_PLUGIN_NAME="${QSO_TARGET}"
     QSO_FILE_STEM="${QSO_TARGET}"
     QSO_VIEW_PAGE="${QSO_TARGET}/index.html"

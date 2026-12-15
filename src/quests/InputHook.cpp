@@ -580,19 +580,6 @@ namespace QSO::InputHook
             return text.empty() ? "none" : text;
         }
 
-        // 1.7.0-test4: what Windows says is held (diagnostic only, for the log; the close key still goes by the game's
-        // own events). Same bits as g_modBits.
-        unsigned WindowsModBits()
-        {
-            constexpr int vk[] = { VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU };
-            unsigned      bits = 0;
-            for (int i = 0; i < 6; ++i) {
-                if (GetAsyncKeyState(vk[i]) & 0x8000) {
-                    bits |= 1u << i;
-                }
-            }
-            return bits;
-        }
 
         // 1.7.0-test4 (N5): a modifier's release the game never saw (Alt+Tab: the Alt up goes to the other window) left it
         // "held" for good, and the close key never matched. Held modifiers are forgotten when the game window has the
@@ -608,7 +595,8 @@ namespace QSO::InputHook
         // 1.7.0-test4: the page's press-to-bind waits for a key (Settings: Open key / close key). While it waits, every key
         // down that reaches us while the overlay is open goes to the page as qsoBindKey("<scan>,<mods>") (mods: Shift 1,
         // Ctrl 2, Alt 4), because Alt + key and Ctrl + Shift + key never reach the page (Windows sends them as system
-        // keys; PrismaUI does not pass them on). The page keeps its own refusal rules.
+        // keys; PrismaUI does not pass them on; Magelight UI does, and there this hook sees no key while the page is up).
+        // The page keeps its own refusal rules.
         std::atomic<bool> g_bindWait{ false };
 
         bool IsModifierScan(std::uint32_t a_code)
@@ -630,9 +618,8 @@ namespace QSO::InputHook
         // check that failed. a_check: what failed.
         void LogCloseMiss(std::uint32_t a_key, int a_mod, const char* a_check)
         {
-            logger::info("Close key {} went down but closed no box: {}. Held modifiers (the game's events): {}; Windows "
-                         "says held: {}.",
-                InputHook::ComboName(a_key, a_mod), a_check, ModBitsText(g_modBits.load()), ModBitsText(WindowsModBits()));
+            logger::info("Close key {} went down but closed no box: {}. Held modifiers: {}.", InputHook::ComboName(a_key, a_mod), a_check,
+                ModBitsText(g_modBits.load()));
         }
 
         // The close key in force where the player is (a_onMap: the open key may be the map's own Journal row): {key,
@@ -971,10 +958,12 @@ namespace QSO::InputHook
                     return "another menu is on top";
                 }
             }
-            if (g_inputHeld || SolCitrinInput::OwnedByOther("QSNO") || ui->IsMenuOpen("PrismaUI_FocusMenu")) {
+            if (g_inputHeld || SolCitrinInput::OwnedByOther("QSNO") || ui->IsMenuOpen("PrismaUI_FocusMenu") ||
+                ui->IsMenuOpen("MagelightFocus")) {
                 return "another mod's window has the input";
             }
-            return View::Ready() ? nullptr : "the page is not loaded";
+            // 1.9.0: Magelight UI may have given up on a page that did load (then the key is the game's, as everywhere else)
+            return !View::Ready() ? "the page is not loaded" : !View::CanOpen() ? "the UI mod cannot show the page" : nullptr;
         }
 
         // Why the open key is left to the game right now (nullptr = it opens the list); a_form: the marked item.
@@ -1090,7 +1079,10 @@ namespace QSO::InputHook
                 bool                  drop = false;
                 const auto            type = event->GetEventType();
                 if (type == RE::INPUT_EVENT_TYPE::kButton) {
-                    g_lastInputPad = event->GetDevice() == RE::INPUT_DEVICE::kGamepad;
+                    const bool pad = event->GetDevice() == RE::INPUT_DEVICE::kGamepad;
+                    if (g_lastInputPad.exchange(pad) != pad && Boxes::AnyOnScreen()) {
+                        SKSE::GetTaskInterface()->AddTask([] { Boxes::CloseKeyChanged(); });  // 1.9.0: the key card
+                    }
                 }
 
                 if (type == RE::INPUT_EVENT_TYPE::kButton &&
@@ -1168,8 +1160,8 @@ namespace QSO::InputHook
                     }
                 } else if (overlayOpen) {
                     // While the overlay is open, no keyboard event reaches the game, SKSE's Papyrus
-                    // key events or any mod hooked inside us. The page still gets typing via PrismaUI's window hook.
-                    // Mouse events pass: PrismaUI drives its cursor from them.
+                    // key events or any mod hooked inside us. The page still gets typing via its host's window hook.
+                    // Mouse events pass: the host drives its cursor from them.
                     if (type == RE::INPUT_EVENT_TYPE::kChar ||
                         (type == RE::INPUT_EVENT_TYPE::kButton && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard)) {
                         drop = true;
@@ -1221,7 +1213,7 @@ namespace QSO::InputHook
                                                   !(inGame || onMap)     ? "not in gameplay or on the map" :
                                                   !Boxes::AnyOnScreen()  ? "no box on screen (the game gets the key)" :
                                                                            nullptr;
-                               if (miss && (now != 0 || mod == 0)) {  // test4: a bare press of a modifier combo's key is just the game's key
+                               if (miss && now != 0) {  // test4: a bare press is just the game's key; 1.9.0: also for a close key without Shift, Ctrl or Alt
                                    LogCloseMiss(key, mod, miss);
                                }
                                return miss == nullptr;
@@ -1430,6 +1422,19 @@ namespace QSO::InputHook
     std::uint32_t GameJournalKey() { return JournalKey(false); }
 
     std::pair<std::uint32_t, int> CloseCombo() { return CloseComboAt(false); }
+
+    std::string CloseKeyText(bool a_onMap)
+    {
+        if (a_onMap && !Settings::Get().openOnMap) {
+            return {};  // no key of ours works on the map then (InMap)
+        }
+        if (g_lastInputPad.load()) {
+            const auto [hold, press] = PadCombo();
+            return hold == 0 ? std::string() : std::format("{} + {}", kPadButtonNames[hold], kPadButtonNames[press]);
+        }
+        const auto [key, mod] = CloseComboAt(a_onMap);
+        return key == 0 ? std::string() : ComboName(key, mod);
+    }
 
     void SetBindWait(bool a_on)
     {

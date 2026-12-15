@@ -144,7 +144,9 @@ namespace
             QSO::Settings::SetOnChanged([] {  // test3: after a Settings change
                 QSO::ClashCheck::OnSettingsChanged();
                 QSO::ItemHighlight::OnSettingsChanged();  // test8: Off works at once
+                QSO::Boxes::CloseKeyChanged();            // 1.9.0: the key card
             });
+            QSO::Boxes::SetCloseKeySource(QSO::InputHook::CloseKeyText);
 #endif
             QSO::Boxes::SetB612Present(QSO::B612::Detect());
             OpenCapture();  // 1.6.1 rc2: hooked at kInputLoaded; lines are taken from here (after Bounty, B612 and the view)
@@ -162,7 +164,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version = REL::Version{ 1, 8, 0, 0 },
+    .Version = REL::Version{ 1, 9, 0, 0 },
     .Name = QSO_PLUGIN_NAME ""sv,
     .Author = "SolCitrin"sv,
     .StructCompatibility = SKSE::StructCompatibility::Independent,

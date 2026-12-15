@@ -11,7 +11,7 @@ namespace QSO::Overlay
     void Initialize();
 
     // True from Open() until Close(): the input hook keeps every keyboard event from the game and
-    // other mods while this is set (the page still receives typing through PrismaUI's own window hook).
+    // other mods while this is set (the page still receives typing through its host's own window hook).
     bool IsOpen() noexcept;
 
     void Open(bool a_byPad = false, const char* a_why = nullptr);
@@ -34,7 +34,7 @@ namespace QSO::Overlay
     // 0.11.0 notification boxes, since 0.16.0 through the core's shared stack (Boxes::PushQuest). Main thread only. a_fields: the box's JSON members without braces, e.g.
     // "kind":"near","head":"Nearby · 150 m","quest":"...","line":"...","key":"J". The page shows it (same view as the
     // overlay; the view is shown only while a box is up, and boxes wait while a menu is open). False = the page
-    // cannot show boxes (no PrismaUI, or the page has not loaded): use the game's own notification instead.
+    // cannot show boxes (no UI mod to draw the page, or the page has not loaded): use the game's own notification instead.
     bool Toast(const std::string& a_fields);
 
 }

@@ -14,3 +14,6 @@ Sasspiria | Found that J opened QSNO while typing in another mod's window. Fixed
 EliasMrDarkness | Asked for bigger text: the Text size setting. Added in 1.5.0.
 Ma7ice | Asked for notification boxes over menus: the Over menu style setting. Added in 1.5.0.
 SethSaidThat | Ideas for the overlay's style.
+EliasMrDarkness | Asked for Magelight UI support. Added in 1.9.0.
+Thegiri | Asked for Magelight UI support. Added in 1.9.0.
+nazarethblood | Asked for Magelight UI support. Added in 1.9.0.

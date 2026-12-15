@@ -552,6 +552,7 @@
     paintSelection();
     renderDetail(words);
     untrackButton.disabled = !quests.some(function (q) { return q.tracked; });
+    if (untrackButton.disabled) untrackAskEnd();
 
     var total = quests.filter(function (q) { return !q.hidden && (filters.done || !q.done); }).length;
     var tracked = quests.filter(function (q) { return q.tracked; }).length;
@@ -1418,16 +1419,49 @@
   });
 
   untrackButton.addEventListener('mousedown', function (event) { event.preventDefault(); });
+  // 1.9.0 (user: "Just have the Untrack All button turn into a 'are you sure?' button that glows."): the first press asks,
+  // the second one does it. A second press within UNTRACK_DOUBLE ms is the same press twice and does not count. Moving the
+  // mouse or the ring away, Esc / B, typing, closing the window or UNTRACK_WAIT ms without a press turns it back.
+  var UNTRACK_DOUBLE = 500, UNTRACK_WAIT = 5000;
+  var untrackAskAt = 0;  // when it asked, 0 = it does not ask now
+  var untrackAskTimer = 0;
+  var untrackAskRing = false;  // asked with the ring on it (else by the mouse)
+  function untrackAskEnd() {
+    if (!untrackAskAt) return;
+    untrackAskAt = 0;
+    clearTimeout(untrackAskTimer);
+    untrackButton.textContent = 'Untrack all';
+    untrackButton.classList.remove('ask');
+    paintFooter();
+  }
+  function untrackAsk() {
+    untrackAskAt = Date.now();
+    untrackAskRing = untrackButton.classList.contains('pad-focus');
+    untrackAskTimer = setTimeout(function () {
+      untrackAskEnd();
+    }, UNTRACK_WAIT);
+    untrackButton.textContent = 'Are you sure?';
+    untrackButton.classList.add('ask');
+    paintFooter();
+  }
+  function untrackAskCheck() {  // the ring moved, or the device changed
+    if (untrackAskAt && (ringOn() ? !untrackButton.classList.contains('pad-focus') : untrackAskRing)) untrackAskEnd();
+  }
+  untrackButton.addEventListener('mouseleave', untrackAskEnd);
   untrackButton.addEventListener('click', function () {
+    if (!quests.some(function (q) { return q.tracked; })) return;
+    if (!untrackAskAt) { untrackAsk(); return; }
+    if (Date.now() - untrackAskAt < UNTRACK_DOUBLE) return;
+    untrackAskEnd();
     var n = 0;
     quests.forEach(function (q) { if (q.tracked) { q.tracked = false; n += 1; } });
-    if (!n) return;
     send('untrackall');
     showToast('Stopped tracking ' + n + ' quest' + (n === 1 ? '' : 's') + '.', 'off');
     render();
   });
 
   window.qsoClosed = function () {
+    untrackAskEnd();
     endItemView();  // 1.7.0-test9: gone for good; the normal view is back as it was
     if (!rememberOn()) search.value = '';  // 1.7.0: cleared on close as well as on the next open
     panel.hidden = true;
@@ -1436,7 +1470,7 @@
     applyPause();
   };
 
-  search.addEventListener('input', function () { selKey = ''; selGroup = ''; render(true); });
+  search.addEventListener('input', function () { untrackAskEnd(); selKey = ''; selGroup = ''; render(true); });
 
   chips.forEach(function (chip) {
     chip.addEventListener('mousedown', function (event) { event.preventDefault(); });  // keep focus where it is
@@ -1466,6 +1500,7 @@
       else { showSettings(false); if (padMode) paintPadFocus(); else focusBox(); }
       return;
     }
+    if (untrackAskAt) { untrackAskEnd(); return; }  // 1.9.0: Esc answers "no"
     // 1.6.0 (MENU-STYLE-GUIDE 3.2): in the search box, Esc clears the text first; the next Esc closes.
     // 1.7.0: only with "Esc clears text" on; off = Esc closes at once.
     if (document.activeElement === search && search.value && escClearsOn()) { clearSearch(); return; }
@@ -1511,7 +1546,7 @@
     if (el.id === 'crash-go') return 'go to Settings';
     if (el.id === 'crash-dismiss') return 'dismiss this notice';
     if (el === sortButton) return 'change the order';
-    if (el === untrackButton) return 'stop tracking every quest';
+    if (el === untrackButton) return untrackAskAt ? 'yes, stop tracking every quest' : 'stop tracking every quest (asks first)';
     var game = el.getAttribute('data-game');
     if (game !== null) return "open the game's own " + (game === 'stats' ? 'General Stats' : 'System menu');
     var view = el.getAttribute('data-view');
@@ -1557,7 +1592,7 @@
       if (zone === 'tabs' || zone === 'detail') add(['LT', 'RT'], 'first / last');
       else if (zone === 'list' && !empty) add(['LT', 'RT'], 'page');
       if (!itemView) add(['Back'], 'settings');
-      var back = typing ? (search.value ? (escClearsOn() ? 'clear the search' : '') : 'leave the search box') :
+      var back = untrackAskAt ? 'no, keep them' : typing ? (search.value ? (escClearsOn() ? 'clear the search' : '') : 'leave the search box') :
         zone === 'list' || (empty && (zone === 'tabs' || itemView)) ? '' : empty ? 'to the tabs' : 'back to the list';
       add(['B'], back);
       add(back ? ['Start'] : ['B', 'or', 'Start'], close);
@@ -1569,7 +1604,7 @@
       add(['Enter', 'or', '\u2193'], empty ? 'go to the tabs' : hist ? 'go to the notifications' : 'go to the quest list');
       add(['\u2191'], shown(crashBanner) ? 'go to the crash notice' : 'go to the Settings button');
       if (!empty && !hist) add([], 'Click a quest: track / untrack');
-      add(['Esc'], search.value && escClearsOn() ? 'clear the search, then close' : 'close');
+      add(['Esc'], untrackAskAt ? 'no, keep them' : search.value && escClearsOn() ? 'clear the search, then close' : 'close');
       return out;
     }
     var wasd = wasdOn() ? ['or', 'W', 'A', 'S', 'D'] : [];
@@ -1592,7 +1627,8 @@
       if (own !== 'P') add(['P', 'or \u2606'], pin);
       if (own !== 'H') add(['H'], hide);
     }
-    if (itemView) add(['Esc', 'or', keyLabel(journalCode)], close);
+    if (untrackAskAt) { add(['Esc'], 'no, keep them'); add([keyLabel(journalCode)], 'close'); }
+    else if (itemView) add(['Esc', 'or', keyLabel(journalCode)], close);
     else add(['Esc', 'or', keyLabel(journalCode)], 'close');
     return out;
   }
@@ -1863,13 +1899,102 @@
     return b;
   }
 
-  function row(label, control, hint) {
+  // hint: a short text that always shows beside the control (a warning, why something is greyed out, "press a key").
+  // tip (1.9.0): the longer explanation, shown only while the mouse or the ring is on the row.
+  function row(label, control, hint, tip) {
     var r = textEl('div', 's-row', '');
     r.appendChild(textEl('span', 's-label', label));
     r.appendChild(control);
     if (hint) r.appendChild(textEl('span', 's-hint', hint));
+    if (tip) addTip(r, tip);
     return r;
   }
+
+  // ---- 1.9.0 (user): the long explanations are tips ----
+  // A row that has one carries a small "?" after its label. The tip shows TIP_MS after the mouse came to rest on the row, and
+  // at once on the row with the ring. It is a box of our own (Prisma UI draws no title tooltips), in the room right of the
+  // row's control, where the explanations used to stand, so it covers no button; with big text it goes under the row. It
+  // stays after a click and then says what the new choice does.
+  var TIP_MS = 350;
+  var tipEl = null, tipRow = null, tipBy = '';  // shown: its box, its row, 'mouse' | 'ring'
+  var tipWait = null, tipTimer = 0;             // the row the mouse is on, waiting for TIP_MS
+  var tipScroll = 0, tipX = -1, tipY = -1;
+  function addTip(r, tip) {
+    r.qsoTip = tip;
+    r.firstChild.appendChild(textEl('span', 's-q', '?'));
+  }
+  function hideTip() {
+    clearTimeout(tipTimer);
+    tipWait = null;
+    if (!tipRow) return;
+    tipRow.classList.remove('tipped');
+    if (tipEl.parentNode) tipEl.parentNode.removeChild(tipEl);
+    tipRow = tipEl = null;
+  }
+  function showTip(r, by) {
+    hideTip();
+    if (!r || !r.qsoTip || themeListOpen || !settingsPage || !settingsPage.contains(r)) return;
+    tipRow = r;
+    tipBy = by;
+    r.classList.add('tipped');
+    tipEl = textEl('div', 's-tipbox', r.qsoTip);
+    settingsPage.appendChild(tipEl);
+    tipScroll = settingsPage.scrollTop;
+    placeTip();
+  }
+  function placeTip() {
+    if (!tipRow) return;
+    var page = settingsPage.getBoundingClientRect(), at = tipRow.getBoundingClientRect();
+    var ctrl = tipRow.children[1].getBoundingClientRect();
+    var noteEl = tipRow.querySelector('.s-hint');
+    var note = noteEl ? noteEl.getBoundingClientRect() : null;
+    var rem = parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 18;
+    var gap = 0.8 * rem;
+    var more = settingsEl.querySelector('.s-more');
+    var top = page.top + 4, bottom = page.bottom - (more && !more.hidden ? more.offsetHeight : 4);
+    var right = page.left + settingsPage.clientLeft + settingsPage.clientWidth - gap;
+    var x = ctrl.right + gap, y = note ? note.bottom + 4 : at.top;
+    var h = 0;
+    function fit() {  // the box at x: its height, and its y inside the visible page
+      tipEl.style.left = (x - page.left - settingsPage.clientLeft) + 'px';
+      tipEl.style.maxWidth = Math.min(right - x, 36 * rem) + 'px';
+      h = tipEl.offsetHeight;
+    }
+    var under = right - x < 15 * rem;  // no room beside the control
+    var rows = settingsPage.querySelectorAll('.s-row');
+    for (var moved = true; moved && !under;) {  // further right while a neighbour row's control would be covered
+      moved = false;
+      fit();
+      y = note ? note.bottom + 4 : at.top;
+      if (y + h > bottom) y = note ? note.top - h - 4 : bottom - h;
+      y = Math.max(top, y);
+      for (var i = 0; i < rows.length; i++) {
+        var c = rows[i].children[1] ? rows[i].children[1].getBoundingClientRect() : null;
+        if (c && c.top < y + h && c.bottom > y && c.right + gap / 2 > x) { x = c.right + gap; moved = true; }
+      }
+      under = right - x < 15 * rem;
+    }
+    if (under) {
+      x = ctrl.left;
+      fit();
+      y = at.bottom + 2 + h > bottom ? Math.max(top, at.top - h - 2) : at.bottom + 2;
+    }
+    tipEl.style.top = (y - page.top - settingsPage.clientTop + settingsPage.scrollTop) + 'px';
+    tipEl.style.visibility = at.bottom < page.top || at.top > page.bottom ? 'hidden' : '';  // scrolled away with the stick
+  }
+  function tipIndex(r) { return r && settingsPage ? Array.prototype.indexOf.call(settingsPage.querySelectorAll('.s-row'), r) : -1; }
+  settingsEl.addEventListener('mousemove', function (event) {
+    if (event.clientX === tipX && event.clientY === tipY) return;  // the page moved under a mouse that did not
+    tipX = event.clientX; tipY = event.clientY;
+    var r = event.target && event.target.closest ? event.target.closest('.s-row') : null;
+    if (r && !r.qsoTip) r = null;
+    if (r ? r === tipRow || r === tipWait : tipRow && tipBy === 'ring') return;
+    hideTip();
+    if (!r || themeListOpen) return;
+    tipWait = r;
+    tipTimer = setTimeout(function () { showTip(r, 'mouse'); }, TIP_MS);
+  });
+  settingsEl.addEventListener('mouseleave', function () { if (!tipRow || tipBy === 'mouse') hideTip(); });
 
   function stepper(key, fallback) {
     var c = STEPS[key];
@@ -2079,7 +2204,7 @@
   // page; a new tab is one more entry here. Arrow keys / the D-pad: on the tab row Left / Right switch tabs, Down goes
   // into the page; LB / RB switch tabs from anywhere (wrapping, like the quest tabs).
   var SETTINGS_TABS = [
-    { name: 'Display', title: 'Colours, text size, full screen', fill: fillDisplay },
+    { name: 'Display', title: 'Colours, text size, full screen', fill: fillDisplay },  // 1.9.0: + UI mod, with both installed
     { name: 'Quest list', title: 'Headings, Ready to turn in, marked items, the search box, the Journal key', fill: fillQuestList },
     { name: 'Boxes', title: 'Where and how long boxes show, group timers, over menu style, merging repeats, game notifications', fill: fillBoxes },
     { name: 'Messages', title: 'Which town, nearby and bounty messages you get', fill: fillMessages },
@@ -2111,6 +2236,7 @@
     if (binding) send('bind:off');  // 1.7.0-test4
     binding = ''; bindNote = ''; bindRing = '';  // 1.7.0-test3
     resetAsk = false;
+    hideTip();
     if (!keepRing) { padRow = 0; padCol = settingsTab; }
     renderSettings();
     if (settingsPage) settingsPage.scrollTop = 0;
@@ -2119,11 +2245,30 @@
   function fillDisplay() {
     settingsPage.appendChild(buildLookGroup());  // 1.2.0
     var size = group('Size');
-    size.appendChild(row('Text size', stepper('iTextScale', 100),
+    size.appendChild(row('Text size', stepper('iTextScale', 100), '',
       'The whole quest overlay grows or shrinks together. With big text the tab column scrolls on its own. The notification boxes have their own size (Boxes tab).'));
     var full = textEl('span', 's-chips', '');
     full.appendChild(toggle('bFullscreen', 'Fill the whole screen', 'The quest overlay covers the screen edge to edge instead of a centred panel', 0));
     size.appendChild(row('Full screen', full, sv('bFullscreen', 0) !== 0 ? 'On: the overlay fills the screen.' : 'Off: a centred panel.'));
+    if (sv('bBothHosts', 0) !== 0) fillUiMod();
+  }
+
+  // 1.9.0: which mod draws this window and the boxes. Only there when both were found at this game start.
+  var UI_MODS = [null,
+    { id: 'ui-mod-prisma', name: 'Prisma UI', title: 'The mod QSNO has always run on, and the one it is tested with the most' },
+    { id: 'ui-mod-magelight', name: 'Magelight UI', title: 'Right after loading a save, the game\'s own notifications may show for a few seconds' }];
+  function fillUiMod() {
+    var next = sv('iPageHost', 1) === 2 ? 2 : 1;
+    var now = sv('iPageHostNow', 1) === 2 ? 2 : 1;
+    var chips = textEl('span', 's-chips', '');
+    [1, 2].forEach(function (n) {
+      chips.appendChild(ctl(button(UI_MODS[n].name, n === next ? 'on' : '', function () { setSetting('iPageHost', n); }, UI_MODS[n].title), UI_MODS[n].id));
+    });
+    var r = row('UI mod', chips, next === now ? '' :
+      'Restart the game to switch to ' + UI_MODS[next].name + '. Until then ' + UI_MODS[now].name + ' draws this window.',
+      'You have both, and either one can draw QSNO\'s window and boxes. A change needs a restart of the game.');
+    if (next !== now) r.lastChild.className = 's-hint s-note';
+    group('UI mod').appendChild(r);
   }
 
   // 1.7.0 iItemHighlight 0 / 1 / 2: what each choice does (the tip beside them).
@@ -2144,26 +2289,29 @@
     none: ' QuickLoot IE is not installed, so this does the same as Menus.'
   };
   function markTip(n) {
-    if (n !== 2) return MARK_CHOICES[n].tip;
-    return MARK_BAR + (QUICKLOOT_TIPS[String(settingsValues.sQuickLoot || '')] || QUICKLOOT_TIPS.api);
+    return n !== 2 || markNote(n) ? MARK_CHOICES[n].tip : MARK_BAR + QUICKLOOT_TIPS.api;
+  }
+  function markNote(n) {  // the third choice does not do all it says: that always shows
+    var ql = String(settingsValues.sQuickLoot || '');
+    return n === 2 && (ql === 'unsupported' || ql === 'none') ? QUICKLOOT_TIPS[ql].trim() : '';
   }
 
   function fillQuestList() {
     var listGroup = group('Quest list');
     var listChips = textEl('span', 's-chips', '');
     listChips.appendChild(toggle('bGroupHeadings', 'Group by quest type', 'Headings for Main, Civil War, Daedric, Side, Misc...; click one to fold it'));
-    listGroup.appendChild(row('Headings', listChips, sv('bGroupHeadings', 1) !== 0 ?
+    listGroup.appendChild(row('Headings', listChips, '', sv('bGroupHeadings', 1) !== 0 ?
       'Rows leave out their type badge: the heading says it. Pinned quests always come first.' :
       'One flat list; pinned quests still come first.'));
     var readyChips = textEl('span', 's-chips', '');
     readyChips.appendChild(toggle('bShowReady', 'Show ready to turn in', 'A READY tag and a Ready tab for quests you can hand in now'));
-    listGroup.appendChild(row('Ready', readyChips, sv('bShowReady', 1) !== 0 ?
+    listGroup.appendChild(row('Ready', readyChips, '', sv('bShowReady', 1) !== 0 ?
       'READY: you carry what the turn-in conversation asks for, or the next step hands something over after an earlier one was done. It goes away again while you carry too few. Never for gold or bounties.' :
       'No READY tags and no Ready tab.'));
     // 1.7.0: W A S D as arrow keys (user 2026-12-11, question 17), and the item highlight (ItemHighlight.cpp).
     var wasdChips = textEl('span', 's-chips', '');
     wasdChips.appendChild(toggle('bWasdMoves', 'W, A, S, D move too', 'W, A, S and D work like the arrow keys while the cursor is not in the search box'));
-    listGroup.appendChild(row('Moving', wasdChips, wasdOn() ?
+    listGroup.appendChild(row('Moving', wasdChips, '', wasdOn() ?
       'On: W, A, S and D move like the arrow keys. In the search box they are letters, as always.' :
       'Off: only the arrow keys move. Typing any letter goes to the search box.'));
     var mark = Math.max(0, Math.min(2, sv('iItemHighlight', 2)));
@@ -2171,18 +2319,18 @@
     MARK_CHOICES.forEach(function (m, n) {
       markChips.appendChild(ctl(button(m.name, n === mark ? 'on' : '', function () { setSetting('iItemHighlight', n); }, m.title), m.id));
     });
-    listGroup.appendChild(row('Mark quest items', markChips, markTip(mark)));
+    listGroup.appendChild(row('Mark quest items', markChips, markNote(mark), markTip(mark)));
 
     // 1.7.0: the search box (MENU-STYLE-GUIDE 3.2, 4.3).
     var searchGroup = group('Search');
     var escChips = textEl('span', 's-chips', '');
     escChips.appendChild(toggle('bEscClears', 'Esc clears text', 'Esc (B on a controller) in the search box clears the text first'));
-    searchGroup.appendChild(row('Esc', escChips, sv('bEscClears', 1) !== 0 ?
+    searchGroup.appendChild(row('Esc', escChips, '', sv('bEscClears', 1) !== 0 ?
       'On: Esc in the search box clears the text first; the next Esc closes the window.' :
       'Off: Esc closes the window at once, even with text in the search box.'));
     var stayChips = textEl('span', 's-chips', '');
     stayChips.appendChild(toggle('bRememberSearch', 'Text stays in Search when window closes', 'The search text, tab and filters are still there when you open the window again', 0));
-    searchGroup.appendChild(row('Closing', stayChips, sv('bRememberSearch', 0) !== 0 ?
+    searchGroup.appendChild(row('Closing', stayChips, '', sv('bRememberSearch', 0) !== 0 ?
       'On: your search text, tab and filters are still there the next time you open the window.' :
       'Off: the search box is empty and the tabs start fresh every time you open the window.'));
 
@@ -2198,9 +2346,10 @@
       if (hk && !bindRefusal('open', hk, 0)) setSetting('bInterceptJournalKey', 0);
       else startBinding('open', true);
     }, "The game's Journal key opens this window"), KEY_CTL.bInterceptJournalKey));
-    keyGroup.appendChild(row('Match vanilla', matchChips, binding === 'open' && bindMatchOff ?
-      'Press the key that should open this window instead. Esc cancels.' + (bindNote ? ' ' + bindNote : '') :
-      matchOn ? 'On: the game\'s Journal key (' + gj + ') opens this window, also after you change it in the game\'s vanilla Controls menu.' :
+    var asksKey = binding === 'open' && bindMatchOff;
+    keyGroup.appendChild(row('Match vanilla', matchChips, !asksKey ? '' :
+      'Press the key that should open this window instead. Esc cancels.' + (bindNote ? ' ' + bindNote : ''),
+      asksKey ? '' : matchOn ? 'On: the game\'s Journal key (' + gj + ') opens this window, also after you change it in the game\'s vanilla Controls menu.' :
       'Off: the Open key below opens this window. ' + gj + ' and the controller\'s Journal button open the game\'s journal again.'));
     var openChips = textEl('span', 's-chips', '');
     if (matchOn && !(binding === 'open')) {
@@ -2242,33 +2391,34 @@
     POSITIONS.forEach(function (name, i) {
       screen.appendChild(ctl(button(name, 'p' + i + (i === pos ? ' on' : ''), function () { setSetting('iBoxPosition', i); }), POS_CTL[i]));
     });
-    look.appendChild(row('Position', screen, boxesOn ? 'Boxes slide in from that side and read oldest to newest, top to bottom. Game notifications use the same spot.' : 'Only for the boxes.'));
+    look.appendChild(row('Position', screen, boxesOn ? '' : 'Only for the boxes.',
+      boxesOn ? 'Boxes slide in from that side and read oldest to newest, top to bottom. Game notifications use the same spot.' : ''));
     look.appendChild(row('Size', stepper('iBoxScale', 100), 'The boxes only; the quest overlay\'s text size is on the Display tab.'));
-    look.appendChild(row('Most boxes at once', stepper('iMaxBoxes', 5), 'More wait their turn: then the oldest leaves early, one a second. None is dropped.'));
+    look.appendChild(row('Most boxes at once', stepper('iMaxBoxes', 5), '', 'More wait their turn: then the oldest leaves early, one a second. None is dropped.'));
 
     // 1.5.0 R2: every timer in one place (user: players may not know game lines have their own), and Group timers.
     var times = group('How long boxes stay');
     var grouped = sv('bGroupTimers', 1) !== 0;
     var groupChips = textEl('span', 's-chips', '');
     groupChips.appendChild(toggle('bGroupTimers', 'Group timers', 'One time for every kind of box: quest boxes, bounty boxes and game lines'));
-    times.appendChild(row('Timers', groupChips, grouped ?
+    times.appendChild(row('Timers', groupChips, '', grouped ?
       'On: "Each quest box stays" sets every kind of box. The other two are greyed out.' :
       'Off: quest boxes, game lines and bounty boxes each have their own time.'));
-    times.appendChild(row('Each quest box stays', stepper('iBoxSeconds', 8), grouped ?
+    times.appendChild(row('Each quest box stays', stepper('iBoxSeconds', 8), '', grouped ?
       'Every box: quest boxes, game lines and bounty boxes. Its clock runs only while it is on screen.' :
       'Arriving, leaving, nearby and quest updates. Its clock runs only while it is on screen.'));
     times.appendChild(row('Each game line stays', grouped ? greyStepper('iBoxSeconds', 8, 'game-line-secs') : stepper('iLineSeconds', 6),
-      grouped ? 'Greyed out: Group timers is on.' :
+      grouped ? 'Greyed out: Group timers is on.' : '', grouped ? '' :
       "The game's own lines (items added, saving, other mods' messages)." +
       (b612Present ? " Lines that B612 handles (the Feeding Perk) stay the game's own text." : '')));
     times.appendChild(row('Each bounty box stays', grouped ? greyStepper('iBoxSeconds', 8, 'bounty-secs') : stepper('iBountySeconds', 8),
       grouped ? 'Greyed out: Group timers is on.' : 'Bounty changes and "Wanted" on arrival.'));
-    times.appendChild(row('Min time on screen', stepper('iMinBoxSeconds', 3), 'How long a box stays before a waiting one may push it off.' +
+    times.appendChild(row('Min time on screen', stepper('iMinBoxSeconds', 3), '', 'How long a box stays before a waiting one may push it off.' +
       (sv('bLongNoteTime', 1) !== 0 ? ' Long boxes get a little more by themselves (at most 30 s).' : '') + ' Missed one? The Notifications tab lists them all.'));
     // 1.5.0 R3: the long-text extra time (and the game-line merge hold) can be switched off.
     var longChips = textEl('span', 's-chips', '');
     longChips.appendChild(toggle('bLongNoteTime', '+Time for long notes', 'Long boxes stay a little longer by themselves, so you can read them'));
-    times.appendChild(row('Long notes', longChips, sv('bLongNoteTime', 1) !== 0 ?
+    times.appendChild(row('Long notes', longChips, '', sv('bLongNoteTime', 1) !== 0 ?
       'On: a box with more than 8 words stays 0.3 s longer per extra word (at most 30 s), and a game line stays 3 s more when nothing waits, so a repeat can still merge into it.' :
       'Off: every box stays exactly its timer above. Repeats of a game line then merge only while its box is still up.'));
 
@@ -2279,10 +2429,10 @@
     [1, 2, 3].forEach(function (n) {
       overChips.appendChild(ctl(button('#' + n, 's-num' + (n === style3 ? ' on' : ''), function () { setSetting('iOverMenuStyle', n); }, OVER_TITLES[n]), 'over-menu-' + n));
     });
-    when.appendChild(row('Over menu style', overChips, OVER_TIPS[style3]));
+    when.appendChild(row('Over menu style', overChips, '', OVER_TIPS[style3]));
     var mergeChips = textEl('span', 's-chips', '');
     mergeChips.appendChild(toggle('bMergeSame', 'Merge identical boxes', 'A box with exactly the same text as one on screen gets a count instead of a new box'));
-    when.appendChild(row('Repeats', mergeChips, sv('bMergeSame', 1) !== 0 ?
+    when.appendChild(row('Repeats', mergeChips, '', sv('bMergeSame', 1) !== 0 ?
       'On: the same text again shows as one box with a count, like "(x3)", and its time starts over. Different text (another item, another quest) stays a separate box. Bounty boxes count up instead: a new bounty in a hold whose bounty box is still up updates that box.' :
       'Off: every notification gets its own box.'));
 
@@ -2306,19 +2456,21 @@
         (bindNote ? ' ' + bindNote : '') :
       !keyOn ? 'Off: the keyboard does not close boxes.' :
       !cc.scan ? 'Pick a key: ' + scanName(openScan()) + ' alone opens this window.' :
-      'On: ' + cname + ' closes the oldest box on screen, one per press, while this window is closed.' +
-        (onOpenKey ? ' It never opens this window, also while you sprint.' : ' With no box on screen ' + cname + ' does what it always did.') +
-        (checking ? ' Checking whether another mod uses ' + cname + '\u2026' :
-          clashWith ? ' Note: ' + clashWith + ' also uses ' + cname + ', so one press may do both.' : '');
-    var keyRow = row('Keyboard', keyChips, keyHint);
+      checking ? 'Checking whether another mod uses ' + cname + '\u2026' :
+      clashWith ? 'Note: ' + clashWith + ' also uses ' + cname + ', so one press may do both.' : '';
+    var keyTip = binding === 'close' || !keyOn || !cc.scan ? '' :
+      'On: ' + cname + ' closes the oldest box on screen, one per press, while this window is closed. A little card on that box shows the key.' +
+        (onOpenKey ? ' It never opens this window, also while you sprint.' : ' With no box on screen ' + cname + ' does what it always did.');
+    var keyRow = row('Keyboard', keyChips, keyHint, keyTip);
     if (bindNote && binding === 'close') keyRow.lastChild.className = 's-hint s-note';
     close.appendChild(keyRow);
     var hold = sv('iDismissPadHold', 0), press = sv('iDismissPadPress', 0);
     var padOn = hold > 0 && press > 0 && hold !== press;
-    close.appendChild(row('Controller: hold', padPicker('iDismissPadHold', 'iDismissPadPress'), padOn ?
+    var halfPad = !padOn && (hold > 0 || press > 0);
+    close.appendChild(row('Controller: hold', padPicker('iDismissPadHold', 'iDismissPadPress'),
+      halfPad ? 'Pick both buttons: until then the controller does not close boxes.' : '', halfPad ? '' : padOn ?
       'Hold ' + PAD_BUTTONS[hold] + ', then press ' + PAD_BUTTONS[press] + ': the oldest box closes. ' + PAD_BUTTONS[hold] +
         ' still does its own action; ' + PAD_BUTTONS[press] + ' does nothing else while ' + PAD_BUTTONS[hold] + ' is held.' :
-      hold > 0 || press > 0 ? 'Pick both buttons: until then the controller does not close boxes.' :
       'Off. Pick a button to hold and a button to press, like Shift + a key. LS click + RS click is a good pair: pressing both sticks does nothing else in the game.'));
     close.appendChild(row('Controller: then press', padPicker('iDismissPadPress', 'iDismissPadHold'),
       'In menus both buttons work as before.'));
@@ -2331,8 +2483,9 @@
       captureOn ? 'Takes effect after you restart the game.' :
       captureHooked ? 'Off: the game shows its own lines again, from now on. (The hook stays in, doing nothing, until you restart.)' :
       "Off: the game shows its own white lines.";
-    var gameRow = row('Notifications', gameChips, gameHint);
-    if (captureOn && !captureHooked) gameRow.lastChild.className = 's-hint s-note';
+    var restart = captureOn && !captureHooked;
+    var gameRow = row('Notifications', gameChips, restart ? gameHint : '', restart ? '' : gameHint);
+    if (restart) gameRow.lastChild.className = 's-hint s-note';
     game.appendChild(gameRow);
   }
 
@@ -2354,7 +2507,7 @@
     var crimeChips = textEl('span', 's-chips', '');
     crimeChips.appendChild(toggle('bNotifyBountyArrive', 'Arriving with a bounty', 'In a town of a hold where you have a bounty: "Wanted · The Rift, Bounty: 50 gold"'));
     crimeChips.appendChild(toggle('bNotifyBountyChange', 'Bounty changes', 'When a crime, a fine, jail or a quest changes your bounty (2 s after the last change)'));
-    crime.appendChild(row('Show', crimeChips, sv('bNotifyBountyChange', 1) !== 0 ?
+    crime.appendChild(row('Show', crimeChips, '', sv('bNotifyBountyChange', 1) !== 0 ?
       (captureOn ? "The game's own bounty line is replaced by the box." : 'An arrival box shows at most once per town every ' + sv('iNearbyCooldown', 90) + ' s, like the town messages.') :
       'Bounty changes off: your bounty is not checked at all.'));
   }
@@ -2369,7 +2522,7 @@
     var bug = group('Bug report');
     bug.appendChild(para('Something went wrong with QSNO, or the game crashed? Create bug report copies everything needed to look into it ' +
       'into a new dated folder: QSNO\'s own log of this and the previous game launch, the three newest Crash Logger files and a ' +
-      'summary.txt (the versions of QSNO, Skyrim, SKSE and Prisma UI, your QSNO settings, and whether QSNO is in each crash\'s call ' +
+      'summary.txt (the versions of QSNO, Skyrim, SKSE and the UI mod that draws this window, your QSNO settings, and whether QSNO is in each crash\'s call ' +
       'stack). It also packs them into one .zip and shows it in Windows Explorer: that one file is all you need to send.'));
     bug.appendChild(para('Privacy: the files hold Windows paths; your Windows user name in them is replaced by <user>. Crash logs also ' +
       'list every loaded mod and DLL and your PC\'s CPU, GPU and memory. No save files and no other mods\' logs are collected.', 's-caution'));
@@ -2553,6 +2706,8 @@
 
   function renderSettings() {
     var keepScroll = settingsPage ? settingsPage.scrollTop : 0;
+    var tipAgain = tipBy === 'ring' && tipRow ? -1 : tipIndex(tipRow || tipWait);  // the mouse's tip stays after a click
+    hideTip();
     while (settingsEl.firstChild) settingsEl.removeChild(settingsEl.firstChild);
     themeListOpen = false;
 
@@ -2624,6 +2779,7 @@
 
     settingsPage.scrollTop = keepScroll;
     paintMoreBelow();
+    if (tipAgain >= 0) showTip(settingsPage.querySelectorAll('.s-row')[tipAgain], 'mouse');
     if (padMode || keyNav) paintPadFocus();  // 1.1.0: keep the pad focus ring after a re-render
   }
 
@@ -2634,9 +2790,13 @@
     var below = settingsPage.scrollHeight - settingsPage.clientHeight - settingsPage.scrollTop > 4;
     more.hidden = !below;
     settingsPage.classList.toggle('scrolls', settingsPage.scrollHeight > settingsPage.clientHeight + 4);
+    if (tipRow && tipBy === 'mouse' && Math.abs(settingsPage.scrollTop - tipScroll) > 1) hideTip();  // another row is under the mouse
+    else placeTip();
   }
 
   function showSettings(on) {
+    untrackAskEnd();
+    hideTip();
     if (!on && settingsOpen) {  // 1.2.0: an open preset list goes back to the preset from before; a flick is saved now
       if (binding) send('bind:off');  // 1.7.0-test4
       binding = ''; bindNote = ''; bindRing = '';  // 1.7.0-test3
@@ -2769,7 +2929,7 @@
       setTheme(themeStep(e.deltaY > 0 ? 1 : -1), 'later');
     }, { passive: false });
     r.appendChild(box);
-    r.appendChild(textEl('span', 's-hint', 'Wheel, \u2039 \u203A or Left / Right flick through the presets; click or Enter (A) for the list. The notification boxes follow.'));
+    addTip(r, 'Wheel, \u2039 \u203A or Left / Right flick through the presets; click or Enter (A) for the list. The notification boxes follow.');
     var list = textEl('div', 's-theme-list', '');
     list.id = 's-theme-list';
     list.hidden = true;
@@ -2851,6 +3011,7 @@
     if (!list || !THEMES) return;
     if (themeSaveTimer) flushThemeSave();
     themeListOpen = true;
+    hideTip();  // the list opens there
     themeBefore = themeCur();
     themeHl = themeBefore;
     list.hidden = false;
@@ -3053,6 +3214,7 @@
 
   function paintPadFocus() {
     paintRing();
+    untrackAskCheck();
     paintFooter();  // 1.7.0-test10: the key reminders follow the ring
   }
   function paintRing() {
@@ -3060,7 +3222,7 @@
     if (ringOn() && !settingsOpen && padZone === 'list' && listEmpty() && document.activeElement !== search) ringLitTab();
     Array.prototype.forEach.call(document.querySelectorAll('.pad-focus'), function (el) { el.classList.remove('pad-focus'); });
     scroll.classList.toggle('pad-list', ringOn() && !settingsOpen && padZone === 'list' && !listEmpty());
-    if (!ringOn()) return;
+    if (!ringOn()) { if (tipRow && tipBy === 'ring') hideTip(); return; }
     if (settingsOpen) {
       var rows = padRows();
       if (!rows.length) return;
@@ -3069,6 +3231,8 @@
       var el = rows[padRow][padCol];
       el.classList.add('pad-focus');
       keepInView(el, settingsPage && settingsPage.contains(el) ? settingsPage : null);
+      var ringRow = el.closest('.s-row');
+      if (!tipRow || tipBy !== 'ring' || tipRow !== ringRow) showTip(ringRow, 'ring');
       return;
     }
     if (padZone === 'list') return;  // the gold frame and the gold row are the list's focus
@@ -3148,6 +3312,7 @@
     var items = zoneItems(padZone);
     if (!items.length) { enterList(); return false; }
     padAt = Math.max(0, Math.min(items.length - 1, padAt));
+    if (action === 'cancel' && untrackAskAt) { untrackAskEnd(); paintPadFocus(); return true; }  // 1.9.0: B answers "no"
     if (action === 'cancel') {  // test9: with an empty list B goes to the lit tab first, then closes
       if (!listEmpty()) enterList();
       else if (padZone === 'tabs' || itemView) send('close:pad');

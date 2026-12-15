@@ -97,13 +97,17 @@ html.look-own {
 
 /* ---- 5. buttons, search box ---- */
 .look .chip { color: var(--quiet); border-color: var(--hair); background: var(--field); }
-.look .chip.action { color: var(--ink); border-style: solid; }
+.look .chip.action { color: var(--ink); }
 .look .chip:hover { color: var(--hi); border-color: var(--line-strong); }
 .look .chip.on { color: var(--mark-hi); border-color: var(--active); background: var(--active-soft); }
 .look .chip:active { color: var(--mark-hi); border-color: var(--active); }
 .look .chip.off-limits, .look .chip.off-limits:hover { color: var(--quiet); border-color: var(--hair); }
 .look .chip.on.off-limits, .look .chip.on.off-limits:hover { color: var(--active); border-color: var(--active-line); }
 .look .chip.s-danger { color: var(--warn); border-color: var(--warn); }
+/* 1.9.0 "Are you sure?" on Untrack all: gold, and it glows (steady with Moving light off, overlay.css) */
+.look #untrackall.ask { color: var(--mark-hi); border-color: var(--active); background: var(--active-soft); animation-name: look-ask; }
+@keyframes look-ask { 0%, 100% { box-shadow: 0 0 0.25rem var(--active-line); } 50% { box-shadow: 0 0 1.05rem var(--active); } }
+.look-still.look #untrackall.ask { animation: none; box-shadow: 0 0 0.8rem var(--active); }
 .look .search input { border-color: var(--line); }
 .look .search input:focus, .look .search input.pad-focus { border-color: var(--line-strong); }
 
@@ -169,6 +173,9 @@ html.look-own {
 .look .s-theme { border-color: var(--line); }
 .look .s-theme:hover, .look .s-theme.open { border-color: var(--line-strong); }
 .look .s-note { color: var(--active); }
+.look .s-q { border-color: var(--line); }
+.look .s-row.tipped .s-q { color: var(--active); border-color: var(--active); }
+.look .s-tipbox { border-color: var(--line-strong); }
 .look .s-tl-item.cur::after { color: var(--active); }
 /* the opaque list over the page: the glass has no solid colour of its own */
 .look .s-more { background: linear-gradient(to bottom, transparent, var(--panel-solid) 50%); }

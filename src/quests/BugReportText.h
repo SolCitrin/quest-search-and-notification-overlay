@@ -55,6 +55,7 @@ namespace QSO::BugReportText
     inline constexpr std::string_view kCodeMark = "QuestSearchOverlay.dll";
     // Prisma UI draws QSNO's page: a crash with it in the stack is worth saying in the summary (not for the notice).
     inline constexpr std::string_view kPrismaMark = "PrismaUI.dll";
+    inline constexpr std::string_view kMagelightMark = "Magelight";  // 1.9.0: Magelight.dll, MagelightGPU.dll
 
     // The lines of the section whose header starts with `name` (e.g. "CALL STACK"), without the header; empty when the
     // file has no such section.
@@ -102,6 +103,7 @@ namespace QSO::BugReportText
         bool                     hasCallStack = false;  // the file has a call stack section (a Crash Logger file)
         std::vector<std::string> inStack;               // call stack lines naming QuestSearchOverlay.dll
         std::vector<std::string> prismaInStack;         // call stack lines naming PrismaUI.dll
+        std::vector<std::string> magelightInStack;      // 1.9.0: the same for Magelight UI
         bool                     Involved() const { return !inStack.empty(); }
     };
 
@@ -112,6 +114,7 @@ namespace QSO::BugReportText
         c.hasCallStack = !stack.empty();
         c.inStack = Matches(stack, kCodeMark);
         c.prismaInStack = Matches(stack, kPrismaMark);
+        c.magelightInStack = Matches(stack, kMagelightMark);
         return c;
     }
 

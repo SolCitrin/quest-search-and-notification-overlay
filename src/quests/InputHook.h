@@ -28,6 +28,9 @@ namespace QSO::InputHook
     std::pair<std::uint32_t, int> CloseCombo();
     int                           CloseComboCode();
     std::string                   ComboName(std::uint32_t a_key, int a_mod);
+    // 1.9.0, for the key card on the oldest box: what closes it with the device used last: "Shift + J", "LB + A" (hold the
+    // first, press the second), or "" when that is off or not usable there. Main thread.
+    std::string CloseKeyText(bool a_onMap);
 
     // 1.7.0-test10, for the button hint in the item menus (ItemHighlight.cpp). Any thread.
     // Why the open key would be left to the game in an item menu right now, whatever is under the cursor; nullptr = free.

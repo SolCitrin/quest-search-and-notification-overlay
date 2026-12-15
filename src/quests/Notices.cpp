@@ -50,7 +50,7 @@ namespace QSO::Notices
         bool Show(const Pending& a_n)
         {
             if (!Overlay::Toast(Fields(a_n.text, a_n.where, false))) {
-                logger::warn("Update notice '{}': the page cannot show boxes now; tried again at the next game load.", a_n.id);
+                logger::warn("Update notice '{}': the page cannot show boxes now; tried again when the page has loaded (Magelight UI) or at the next game load.", a_n.id);
                 return false;
             }
             Settings::MarkNoticeShown(a_n.id);
@@ -207,7 +207,7 @@ namespace QSO::Notices
                             at->pushed = true;
                         }
                         logger::info("Notice from '{}' (#{}): {} | {}", sender, id, text, where);
-                    } else {  // cannot happen: the page was ready, and it never stops being ready
+                    } else {  // the page was ready a moment ago: only Magelight UI failing right then gets here
                         if (at != g_active.end()) {
                             g_active.erase(at);
                         }
@@ -285,6 +285,13 @@ namespace QSO::Notices
             }
         }
         Flush();
+    }
+
+    void OnPageReady()
+    {
+        if (g_gameLoaded) {
+            Flush();
+        }
     }
 
 }

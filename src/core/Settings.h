@@ -14,6 +14,11 @@ namespace QSO::Settings
         bool          interceptJournalKey = true;
         bool          openOnMap = true;  // 0.12.0: the same key opens the overlay on the world map too
         std::uint32_t hotkey = 0;  // DirectInput scan code, used only when interceptJournalKey is false; 0 = none
+        // 1.9.0 iPageHost, read at game start: 1 = Prisma UI first, 2 = Magelight UI first, 0 = not said. pageHost is what
+        // the INI says, or (INI 0) the installer's little file; pageHostChoice what the player picked on the Settings page.
+        // WantedHost() has the order.
+        int           pageHost = 0;
+        int           pageHostChoice = 0;
         bool          showCompleted = false;  // the Completed filter starts switched on
         bool          rememberSearch = false;  // keep the search text and filters between opens (1.7.0: a Settings page row)
         bool          escClears = true;        // 1.7.0 bEscClears: Esc / B in the search box clears the text first
@@ -105,6 +110,12 @@ namespace QSO::Settings
     // The Settings page (0.11.0). "key=value;key=value" with the INI key names; unknown keys are ignored. Applies at
     // once and writes the player's file. Returns how many keys were taken.
     int ApplyFromPage(const std::string& a_text);
+    // 1.9.0: the UI mod to use at the next game start: the Settings page's choice, else the INI, else the installer's file.
+    // 0 = none of them said anything (Prisma UI first).
+    int WantedHost() noexcept;
+    // 1.9.0, main thread: both UI mods are installed and Magelight UI cannot show the page: Prisma UI from the next game start.
+    // Saved as the Settings page's choice, since that one beats the INI and the installer. Picking Magelight UI there later works.
+    void UsePrismaNext();
     // Forget the player's file: back to what QuestSearchOverlay.ini says.
     void ResetToIni();
     // The keys the Settings page can change, as a JSON object for the page.

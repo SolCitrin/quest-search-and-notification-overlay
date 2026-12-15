@@ -55,6 +55,16 @@ html {
 .toasts.pos-0 .box.out, .toasts.pos-2 .box.out, .toasts.pos-4 .box.out { transform: translateX(-115%); }
 .toasts.pos-1 .box.pre, .toasts.pos-3 .box.pre, .toasts.pos-5 .box.pre,
 .toasts.pos-1 .box.out, .toasts.pos-3 .box.out, .toasts.pos-5 .box.out { transform: translateX(115%); }
+/* 1.9.0 the key card: a small card that comes up out of the topmost (always the oldest) box and names the key that closes it.
+   It hangs on the top edge of the stack, so it never pushes a box, and it stays still when the next box becomes the topmost
+   one. Behind the boxes (z-index), without a lower edge. Only its own arrival moves. */
+.k-card { position: absolute; z-index: -1; bottom: calc(100% - 0.22em - 1px); padding: 0.12em 0.5em 0.16em; background: var(--panel);
+  border: 1px solid var(--line); border-bottom: 0; color: var(--ink); line-height: 1.2; white-space: nowrap; opacity: 0;
+  transform: translateY(100%); transition: transform 0.25s ease-out, opacity 0.25s ease-out; }
+.k-card.on { opacity: 1; transform: translateY(0); }
+.k-card span { font-size: 0.72em; letter-spacing: 0.04em; }
+.toasts.pos-0 .k-card, .toasts.pos-2 .k-card, .toasts.pos-4 .k-card { left: 0.8em; }
+.toasts.pos-1 .k-card, .toasts.pos-3 .k-card, .toasts.pos-5 .k-card { right: 0.8em; }
 .b-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6em; font-size: 0.7em; letter-spacing: 0.12em;
   text-transform: uppercase; color: var(--gold); }
 .box.kind-leave .b-head { color: var(--muted); }

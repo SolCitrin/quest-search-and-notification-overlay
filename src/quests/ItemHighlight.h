@@ -43,6 +43,9 @@ namespace QSO::ItemHighlight
     void OpenList(std::uint32_t a_form, bool a_byPad);
     // Main thread: tracking, pins or hides changed, or the list closed: the marks of an open item menu are drawn again.
     void OnQuestsChanged(const char* a_why);
+    // 1.9.0: quests, tracking, pins, hides or settings changed: QuickLoot's next popup reads the wanted list afresh (it is
+    // read again there only after a change, or when it is kMaxAge old). Any thread.
+    void ListChanged() noexcept;
     // The quests that want a base form; false = not wanted. Any thread.
     bool QuestsWanting(std::uint32_t a_form, std::string& a_item, std::vector<std::uint32_t>& a_quests);
 

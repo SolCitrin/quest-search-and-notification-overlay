@@ -12,12 +12,14 @@
 // Adding a "this changed" notice later: one line in kChangeNotices (Notices.cpp). The id must never be reused.
 namespace QSO::Notices
 {
-    // Main thread. Shows the notice once: now, if a game is loaded and the page is ready, else at the next game load.
+    // Main thread. Shows the notice once: now, if a game is loaded and the page is ready, else once both are true.
     // a_text = the main line, a_where = where to change it (may be empty). Nothing happens if a_id was shown already.
     void Queue(const std::string& a_id, const std::string& a_text, const std::string& a_where);
 
     // kPostLoadGame / kNewGame: from now on notices show at once; the waiting ones (and the "this changed" table) go out.
     void OnGameLoaded();
+    // 1.9.0, main thread (Magelight UI only): the page has loaded, perhaps after the save: notices that waited for it go out.
+    void OnPageReady();
 
     // 1.7.0-test10: notices from other mods. The DLL exports
     //     extern "C" bool QSNO_ShowNotice(const char* sender, const char* text, const char* where);

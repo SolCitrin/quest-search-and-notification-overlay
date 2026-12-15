@@ -8,7 +8,7 @@
 // why and where to turn it on.
 //
 // When: at kDataLoaded and after every Settings-page change, but only if the close combo differs from the one checked
-// last time (the player's settings file, [Clash check] iCheckedKey = modifier * 0x100 + scan code). So it runs on the
+// last time (the player's settings file, [Clash check] iCheckedKey = modifier * 0x100 + scan code, or 0x1000 + scan code without one). So it runs on the
 // first start after updating to 1.7.0, after the player sets another close key or open key on the Settings page, and
 // after a rebind of the Journal key in the game's Controls menu (with the close key following the open key). A player's
 // own "off" is not checked.

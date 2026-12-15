@@ -39,6 +39,8 @@ namespace QSO::Boxes
         };
         std::deque<Held>      held;
         std::uint32_t         overflow = 0;
+        std::string (*closeKeyFn)(bool) = nullptr;  // 1.9.0: the key card
+        std::string           closeKeySent;         // what the page shows on it; a new page starts with ""
         constexpr std::size_t kHoldCap = 50;
 
         bool Verbose() { return Settings::Get().captureVerbose; }
@@ -149,9 +151,26 @@ namespace QSO::Boxes
             }
         }
 
+        // 1.9.0: tells the page what closes the oldest box, when that changed. Over any menu but the world map (Over menu
+        // style) and over another mod's window the close key is not read, so the card goes.
+        void SyncCloseKey()
+        {
+            if (!closeKeyFn || !View::Ready()) {
+                return;
+            }
+            const bool onMap = blockers.contains(std::string(RE::MapMenu::MENU_NAME));
+            const bool free = !inputHeld && blockers.size() == (onMap ? 1u : 0u);
+            auto       text = free ? closeKeyFn(onMap) : std::string();
+            if (text != closeKeySent) {
+                View::Call("qsoCloseKey", text);
+                closeKeySent = std::move(text);
+            }
+        }
+
         void UpdateVisibility()
         {
             if (!View::Exists()) {
+                onScreen = false;  // nothing to close: the close key is the game's
                 return;
             }
             const bool paused = Holding();
@@ -168,6 +187,9 @@ namespace QSO::Boxes
                 }
             }
             onScreen = View::Ready() && !panelOpen && pagePending && !paused;
+            if (onScreen) {
+                SyncCloseKey();
+            }
         }
 
         std::string JsonString(std::string_view a_s)
@@ -196,6 +218,7 @@ namespace QSO::Boxes
         // Position, size and the box limit are shared by both kinds (one stack); the seconds are per kind.
         void SendQuest(const std::string& a_fields)
         {
+            SyncCloseKey();
             const auto& o = Settings::Get();
             View::Call("qsoToast", std::format(R"({{{}"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},{}}})", TestTag(), ++boxSeq,
                                        o.boxPosition, QuestSeconds(a_fields), o.minBoxSeconds, o.boxScale, o.maxBoxes, Look::Theme(),
@@ -207,6 +230,7 @@ namespace QSO::Boxes
         // dropped; never innerHTML).
         void SendLine(const std::string& a_text, bool a_fold)
         {
+            SyncCloseKey();
             const auto& o = Settings::Get();
             View::Call("qsoToast", std::format(R"({{{}"id":{},"pos":{},"secs":{},"min":{},"scale":{},"max":{},"theme":{},"merge":{},"long":{},"box":"game","fold":{},"text":{}}})",
                                        TestTag(), ++boxSeq, o.boxPosition, LineSeconds(), o.minBoxSeconds, o.boxScale, o.maxBoxes, Look::Theme(),
@@ -420,7 +444,46 @@ namespace QSO::Boxes
         return true;
     }
 
+    void OnPageReloaded()
+    {
+        View::Call("qsoToastPause", pausedSent ? "1" : "0");
+        closeKeySent.clear();  // 1.9.0: a new page shows no key card until it is told
+        SyncCloseKey();
+        if (boxSeq == 0) {
+            return;  // no box yet this session
+        }
+        if (pagePending) {
+            // Boxes sent since the page was dropped are on the new page (the host kept them waiting), older ones are gone
+            // (the Notifications tab still lists them). The page answers "idle" if it has none, or once they have left.
+            logger::info("Boxes: the page was loaded again while boxes were out (newest: {}); asking it what is left.", boxSeq);
+        }
+        View::Call("qsoToastSync", std::to_string(boxSeq));
+    }
+
+    void OnPageGone()
+    {
+        if (pagePending || !held.empty()) {
+            logger::info("Boxes: the page is gone; {} and {} waiting box(es) are only in the Notifications tab and this log.",
+                pagePending ? "the boxes on it" : "no box on it", held.size());
+        }
+        pagePending = false;
+        viewShown = false;
+        held.clear();
+        overflow = 0;
+        onScreen = false;
+        closeKeySent.clear();
+    }
+
     bool AnyOnScreen() { return onScreen.load(); }
+
+    void SetCloseKeySource(std::string (*a_fn)(bool)) { closeKeyFn = a_fn; }
+
+    void CloseKeyChanged()
+    {
+        if (pagePending) {  // else the next box brings it
+            SyncCloseKey();
+        }
+    }
 
     bool DismissOldest(const char* a_how)
     {
@@ -437,8 +500,8 @@ namespace QSO::Boxes
 
     std::string StateText()
     {
-        return std::format("pending={} held={} holding={} shown={} panel={}", pagePending ? 1 : 0, held.size(), Holding() ? 1 : 0,
-            viewShown ? 1 : 0, panelOpen ? 1 : 0);
+        return std::format("pending={} held={} holding={} shown={} panel={} closekey=\"{}\"", pagePending ? 1 : 0, held.size(), Holding() ? 1 : 0,
+            viewShown ? 1 : 0, panelOpen ? 1 : 0, closeKeySent);
     }
 
     void SetCaptureHooked(bool a_hooked) noexcept { captureHooked = a_hooked; }

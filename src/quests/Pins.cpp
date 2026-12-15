@@ -1,5 +1,7 @@
 #include "Pins.h"
 
+#include "ItemHighlight.h"
+
 #include <mutex>
 #include <set>
 
@@ -133,6 +135,7 @@ namespace QSO::Pins
         }
         logger::info("Pins: {:08X} {} ({} pinned, {} hidden).", formID,
             hide ? (on ? "hidden" : "unhidden") : (on ? "pinned" : "unpinned"), pins.size(), hidden.size());
+        ItemHighlight::ListChanged();
         return true;
     }
 

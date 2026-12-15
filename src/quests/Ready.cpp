@@ -785,8 +785,9 @@ namespace QSO::Ready
                 }
                 return;
             }
-            if (Gather::Nameless(e.name)) {
-                return;  // 1.7.0-test12
+            const bool nameless = Gather::Nameless(e.name);
+            if (nameless && a_w.open.empty()) {
+                return;  // 1.7.0-test12: it tells the player nothing
             }
             e.needs = NeedsByLines(a_w.quest, a_lines, a_giver);
             // Missives counts in a script: shown, or completed while the quest is still open (the items are not handed in
@@ -839,6 +840,9 @@ namespace QSO::Ready
                 n.need = 1;
                 n.known = n.linked = n.viaAlias = n.single = true;
                 e.needs.push_back(std::move(n));
+            }
+            if (nameless) {
+                Gather::OnlyNamed(e.needs, a_w.open);  // 1.9.0
             }
         }
     }
@@ -926,10 +930,12 @@ namespace QSO::Ready
             w.entry = &e;
             w.quest = quest;
             static const std::vector<Line> none;
-            const auto& lines = Gather::Nameless(e.name) ? none : LinesOf(quest, scanned);  // test12: READY by its objectives only
+            const bool  nameless = Gather::Nameless(e.name);
+            const bool  silent = nameless && std::ranges::none_of(e.objectives, [](const Quests::Objective& o) { return o.state == 1; });
+            const auto& lines = silent ? none : LinesOf(quest, scanned);
             const auto  giver = lines.empty() ? nullptr : QuestGiver(quest);
             if (showReady) {
-                for (const auto& line : lines) {
+                for (const auto& line : nameless ? none : lines) {  // test12: READY by its objectives only
                     const int r = EvalAll(line.info, giver, Player());
                     evalFaults += r == -2 ? 1 : 0;
                     if (r == 1) {

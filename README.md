@@ -1,17 +1,21 @@
 # Quest Search and Notification Overlay
 
-An SKSE plugin with a Prisma UI page for Skyrim (versions 1.6.1170 and 1.7.104). It replaces the J journal with a
+An SKSE plugin with a web page drawn by Prisma UI or Magelight UI, for Skyrim (versions 1.6.1170 and 1.7.104). It replaces the J journal with a
 searchable quest overlay, and shows the game's top-left notifications as readable boxes that stay on screen.
 
 **Download:** the zip on this repository's Releases page.
 
 ## Features
+- **Prisma UI or Magelight UI (1.9.0, `iPageHost`):** either one can draw the page. With both installed Prisma UI is used until you pick the
+  other in the installer or under Settings > Display > UI mod (takes a game restart). With neither, the Journal key opens the
+  game's own journal. The two hosts are `src/core/HostPrisma.cpp` and `src/core/HostMagelight.cpp`.
 - **Quest overlay (J, or Start on a controller):** every open quest with its objectives, place and journal text, grouped by type.
   - Search as you type. Enter goes to the list (1.7.0; before, it tracked the top result). Esc (or B on a controller)
     clears the search first; the next Esc closes the overlay (`bEscClears`, `bRememberSearch`).
   - Track (Enter), pin (P) and hide (H) quests, and show a quest on the world map (M).
   - Tabs: Pinned, Nearby, Ready, Main, Side, Misc, Completed, Hidden and Notifications, plus System and General Stats,
     which open the game's own journal on that tab. Completed on its own lists every quest you have finished.
+  - Untrack all asks first (1.9.0): the button turns into "Are you sure?"; the second press untracks.
   - Pins and hidden quests are saved in the SKSE co-save.
 - **Marked quest items (1.7.0, `iItemHighlight`):** items your open quests ask for get a coloured bar in SkyUI's inventory,
   container, barter and gift menus; it pulses while you still need more and goes dim once you carry enough. In QuickLoot IE
@@ -53,7 +57,8 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 - **Your own keys (1.7.0):** the open key (Settings > Quest list > Journal key: follow the game's Journal key, or press
   another one) and a key that closes the oldest box (Shift+J; Settings > Boxes > Closing boxes early; on a controller a
   pair of buttons you pick). A check looks for the close key in the game's controls and in other mods' config files and
-  shows a one-time notice if it is taken. It cannot see keys a mod keeps in its own code.
+  shows a one-time notice if it is taken. It cannot see keys a mod keeps in its own code. A small card on the topmost box shows
+  the key or the button pair (1.9.0).
 - **Over menu style (1.5.0, `iOverMenuStyle`):** #1 boxes wait until you close a menu (the default), #2 boxes show
   while you talk, craft, loot, trade or look at the inventory or the map, #3 boxes show over everything except the
   loading screen.
@@ -77,7 +82,8 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
   up counts up that box: the new total, the gold added ("+40") and a count. Works for mod holds with their own jail
   too. Both are on the Settings page under Messages > Crime (`[Crime]` in the INI).
 - **Settings page** inside the overlay, with tabs along the top (Display, Quest list, Boxes, Messages, Help, Thank You): colours,
-  text size, position, style, scale, box times, max boxes, crime (bounty boxes), and more. Saved to
+  text size, position, style, scale, box times, max boxes, crime (bounty boxes), and more. Rows with a "?" show their explanation
+  when you point at them or move the ring there (1.9.0). Saved to
   `Documents/My Games/Skyrim Special Edition/SKSE/QuestSearchOverlay_Settings.ini`. Once you change anything there,
   that file overrides `QuestSearchOverlay.ini`; the page's Reset button goes back to the INI (it asks first).
 - **TweenMenu Overhaul:** the installer can make its QUESTS entry open the overlay, or add a separate QUEST SEARCH
@@ -91,9 +97,10 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
   - Other 1.6.x / 1.7.x versions are untested.
 - [SKSE64](https://skse.silverlock.org/) for your game version. Tested with 2.2.6 on 1.6.1170 and 2.3.1 on 1.7.104.
 - Address Library for SKSE Plugins (All in One). Tested with version 13.
-- **Prisma UI (required):** 1.4.1 or newer on 1.6.1170;
-  1.5.0 or newer on 1.7.104 (Prisma UI's first build for 1.7). Tested with 1.4.1 and 1.5.1. Without it the J key
-  opens nothing (the pause menu's Quests tab still works).
+- **Prisma UI or Magelight UI (one of them is required).** Without either, the J key opens the game's own journal.
+  - Prisma UI: 1.4.1 or newer on 1.6.1170; 1.5.0 or newer on 1.7.104 (Prisma UI's first build for 1.7). Tested with 1.4.1 and
+    1.5.1.
+  - [Magelight UI](https://github.com/Severause/MagelightUI) (1.9.0): 1.10.0 or newer. Tested with 1.11.0.
 - Optional: SkyUI (marks in the item menus), QuickLoot IE 4.1 or newer, or 3.4 (coloured names), TweenMenu Overhaul
   1.2.1 or newer.
 
@@ -108,7 +115,8 @@ form here; drag the new .zip from the Explorer window into the form. No GitHub a
 downloaded the mod from.
 
 ## Installing
-Install the release zip with Mod Organizer 2 or Vortex; its installer asks one question, about TweenMenu Overhaul.
+Install the release zip with Mod Organizer 2 or Vortex; its installer asks about TweenMenu Overhaul, and which UI
+mod to use when it can't see that you have only one.
 Tested with Mod Organizer 2. Not tested with Vortex.
 By hand: copy `Core/` into `Data`, plus at most one of the two `TweenMenu Overhaul - …` folders (README.txt in the
 zip).
@@ -148,12 +156,15 @@ version. It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE).
 
 It is built with CommonLibSSE-NG, which is GPL-3.0-or-later with a Modding Exception and a Linking Exception (see
 that project's `EXCEPTIONS.md`). Other parts it uses keep their own licences: spdlog (MIT), rapidcsv (BSD-3-Clause),
-DirectXTK (MIT), the QuickLoot IE API header by MissCorruption (MIT) and Prisma UI (its own licence). The fonts in
+DirectXTK (MIT), the QuickLoot IE API header by MissCorruption (MIT), the Magelight UI API header by Severause (MIT) and
+Prisma UI (its own licence). The fonts in
 `looks/hold`, Cinzel by Natanael Gama and Jost by Owen Earl, are under the SIL Open Font License 1.1.
 
 ## User appreciation
 Thanks to the players whose bug reports and ideas made this mod better:
 - **Sasspiria** - misc quests tracked from the overlay missing from the compass (fixed in 1.3.2), and J opening the overlay while typing in another mod's window (fixed in 1.3.3).
-- **EliasMrDarkness** - asked for bigger text (text size setting, added in 1.5.0).
+- **EliasMrDarkness** - asked for bigger text (text size setting, added in 1.5.0) and for Magelight UI support (added in 1.9.0).
 - **Ma7ice** - asked for notification boxes over menus (Over menu style, added in 1.5.0).
 - **SethSaidThat** - ideas for the overlay's style (The Hold look, added in 1.8.0).
+- **Thegiri** - asked for Magelight UI support (added in 1.9.0).
+- **nazarethblood** - asked for Magelight UI support (added in 1.9.0).

@@ -180,7 +180,7 @@
     light.className = 's-chips';
     light.appendChild(ui.ctl(ui.button('Moving light', (on && can ? 'on' : '') + (can ? '' : ' off-limits'),
       function () { if (can) ui.set('bMovingLight', on ? 0 : 1); }, 'A light slides over the selected row, and the window fades in'), 'moving-light'));
-    group.appendChild(ui.row('Movement', light, !can ? 'Nothing moves in this look.' :
+    group.appendChild(ui.row('Movement', light, !can ? 'Nothing moves in this look.' : '', !can ? '' :
       on ? 'On: a light slides over the selected row, and the window fades in when it opens. Turn it off if the window feels slow.' :
       'Off: nothing moves.'));
   }

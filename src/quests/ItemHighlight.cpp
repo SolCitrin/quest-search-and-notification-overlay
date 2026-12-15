@@ -134,6 +134,19 @@ namespace QSO::ItemHighlight
         std::atomic<bool>        g_qlOpen{ false };
         std::atomic<std::size_t> g_qlWanted{ 0 };
 
+        // 1.9.0: a look at a container reads the quests again only when something changed since the last read (about 3 ms on
+        // a big list). kSettle: a quest's script shows its objectives a moment after the stage event, so the list counts as
+        // changed for that long. kMaxAge: what sends no event (an objective shown without a stage, a count in a global).
+        constexpr std::uint64_t    kSettle = 5000, kMaxAge = 30000;  // ms
+        std::atomic<std::uint64_t> g_changedAt{ 0 }, g_readAt{ 0 };  // GetTickCount64, 0 = never
+
+        bool ListIsOld()
+        {
+            const auto now = GetTickCount64(), read = g_readAt.load(), changed = g_changedAt.load();
+            const bool old = read == 0 || now - read > kMaxAge || (changed != 0 && changed + kSettle >= read);
+            return old;
+        }
+
         bool InMenus() { return Settings::ItemHighlightMode() >= 1; }
         bool InQuickLoot() { return Settings::ItemHighlightMode() >= 2; }
 
@@ -238,11 +251,13 @@ namespace QSO::ItemHighlight
         bool RefreshWanted(const char* a_why, bool a_log)
         {
             const auto start = std::chrono::steady_clock::now();
+            const auto readAt = GetTickCount64();
             auto       snap = Quests::Read(true);
             if (!snap.playerListValid) {
                 logger::warn("Item highlight: quest list not readable ({}); wanted list kept.", snap.problem);
                 return false;
             }
+            g_readAt = readAt;
             Ready::Mark(snap, false);  // a quiet Read leaves this out
             const auto  list = Ready::Wanted(snap);
             std::size_t hidden = 0;
@@ -822,6 +837,9 @@ namespace QSO::ItemHighlight
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 const std::string name = a_event->menuName.c_str();
+                if (!a_event->opening && (name == RE::JournalMenu::MENU_NAME || name == RE::DialogueMenu::MENU_NAME)) {
+                    ListChanged();  // 1.9.0: tracked in the game's own journal, or a quest changed while talking
+                }
                 if (std::ranges::find(kKeyMenus, name) != std::end(kKeyMenus)) {
                     ForgetCursor();
                     g_hint = 0;
@@ -865,6 +883,23 @@ namespace QSO::ItemHighlight
             }
         };
         MenuWatch g_watch;
+
+        // 1.9.0: a quest started, stopped or moved on.
+        class QuestWatch final : public RE::BSTEventSink<RE::TESQuestStageEvent>, public RE::BSTEventSink<RE::TESQuestStartStopEvent>
+        {
+        public:
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESQuestStageEvent*, RE::BSTEventSource<RE::TESQuestStageEvent>*) override
+            {
+                ListChanged();
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESQuestStartStopEvent*, RE::BSTEventSource<RE::TESQuestStartStopEvent>*) override
+            {
+                ListChanged();
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+        QuestWatch g_quests;
 
         // ---- 1.7.0-test11: QuickLoot IE before 4.1 (LoreRim's 3.4.1): no API for names, so its popup's rows ----
         // Every row of the popup is drawn by QuickLoot.ListItemRenderer.setData(data), which colours the name with
@@ -1006,7 +1041,7 @@ namespace QSO::ItemHighlight
             if (!InQuickLoot() || g_lootPath.load() != kLootWindow) {
                 return;
             }
-            const bool list = RefreshWanted(a_why, false);
+            const bool list = ListIsOld() && RefreshWanted(a_why, false);
             const bool own = RefreshLootProtected();
             SKSE::GetTaskInterface()->AddUITask([redraw = list || own] { WrapLoot(redraw); });
         }
@@ -1099,7 +1134,7 @@ namespace QSO::ItemHighlight
                 return;
             }
             SKSE::GetTaskInterface()->AddTask([] {
-                if (InQuickLoot() && RefreshWanted("QuickLoot popup", false) && g_qlOpen.load()) {
+                if (InQuickLoot() && ListIsOld() && RefreshWanted("QuickLoot popup", false) && g_qlOpen.load()) {
                     QuickLoot::API::QuickLootAPI::RefreshLootMenu();
                 }
             });
@@ -1152,9 +1187,13 @@ namespace QSO::ItemHighlight
         }
         if (const auto events = RE::ScriptEventSourceHolder::GetSingleton()) {
             events->AddEventSink<RE::TESContainerChangedEvent>(&g_bags);
+            events->AddEventSink<RE::TESQuestStageEvent>(&g_quests);
+            events->AddEventSink<RE::TESQuestStartStopEvent>(&g_quests);
         }
-        if (const auto info = SKSE::GetPluginInfo("QuickLootIE")) {
-            g_lootVersion = std::format("{}.{}.{}", info->version >> 24, (info->version >> 16) & 0xFF, (info->version >> 4) & 0xFFF);
+        if (REX::W32::GetModuleHandleA("QuickLootIE.dll")) {  // 1.9.0: asked first: CommonLib logs an [error] line for a plugin that is not there
+            if (const auto info = SKSE::GetPluginInfo("QuickLootIE")) {
+                g_lootVersion = std::format("{}.{}.{}", info->version >> 24, (info->version >> 16) & 0xFF, (info->version >> 4) & 0xFFF);
+            }
         }
         const auto path = g_lootPath.load();
         if (path == kLootWindow) {
@@ -1175,8 +1214,11 @@ namespace QSO::ItemHighlight
         }
     }
 
+    void ListChanged() noexcept { g_changedAt = GetTickCount64(); }
+
     void OnSettingsChanged()
     {
+        ListChanged();
         static int  lastMode = -1;
         static auto lastColour = FrameColour();
         const int   mode = Settings::ItemHighlightMode();
@@ -1262,6 +1304,7 @@ namespace QSO::ItemHighlight
 
     void OnQuestsChanged(const char* a_why)
     {
+        ListChanged();
         const auto ui = InMenus() ? RE::UI::GetSingleton() : nullptr;
         for (const auto* name : kMenus) {
             if (ui && ui->IsMenuOpen(name)) {

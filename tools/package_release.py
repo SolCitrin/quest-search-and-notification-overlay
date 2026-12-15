@@ -5,12 +5,13 @@ Layout inside the zip:
                                         the seven view files)
   TweenMenu Overhaul - Replace/...      option: our quests.json (replaces TMO's Quests entry)
   TweenMenu Overhaul - Add/...          option: our qsno_questsearch.json (a separate QUEST SEARCH entry)
+  UI mod - Prisma UI/..., UI mod - Magelight UI/...   1.9.0 option: one small INI that names the UI mod
   fomod/info.xml, fomod/ModuleConfig.xml
   README.txt                            what it is, requirements, installing by hand
 No source code goes in. Nothing is overwritten: the zip must not exist yet.
 
-Usage: python -I tools/package_release.py [version]   (default 1.8.0)
-A test version ("1.8.0-look2") makes a zip to try the installer with: texts of 1.8.0, and the test package's files, its
+Usage: python -I tools/package_release.py [version]   (default 1.9.0)
+A test version ("1.9.0-magelight3") makes a zip to try the installer with: texts of 1.9.0, and the test package's files, its
 extra scripts included. Never publish that one (tools/release_check.py refuses it).
 """
 import hashlib
@@ -19,7 +20,7 @@ import sys
 import zipfile
 import xml.dom.minidom
 
-version = sys.argv[1] if len(sys.argv) > 1 else '1.8.0'
+version = sys.argv[1] if len(sys.argv) > 1 else '1.9.0'
 project = pathlib.Path(__file__).resolve().parent.parent
 core = project / 'dist' / f'Quest Search and Notification Overlay {version}'
 addons = project / 'addons' / 'tweenmenu-overhaul'
@@ -42,6 +43,8 @@ entries.append(('TweenMenu Overhaul - Replace/interface/tweenoptions/quests.json
                 addons / 'Replace' / 'interface' / 'tweenoptions' / 'quests.json'))
 entries.append(('TweenMenu Overhaul - Add/interface/tweenoptions/qsno_questsearch.json',
                 addons / 'Add' / 'interface' / 'tweenoptions' / 'qsno_questsearch.json'))
+for mod in ('Prisma UI', 'Magelight UI'):  # 1.9.0
+    entries.append((f'UI mod - {mod}/SKSE/Plugins/QuestSearchOverlay_UIMod.ini', packaging / 'uimod' / mod / 'QuestSearchOverlay_UIMod.ini'))
 entries.append(('fomod/info.xml', packaging / 'fomod' / 'info.xml'))
 entries.append(('fomod/ModuleConfig.xml', packaging / 'fomod' / 'ModuleConfig.xml'))
 entries.append(('README.txt', packaging / 'README.txt'))

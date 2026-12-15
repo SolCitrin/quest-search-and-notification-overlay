@@ -278,6 +278,28 @@
     pump();
   }
 
+  // 1.9.0 (user: "Whatever is the topmost notification at any time, a little card pops up out of it. All it has in it is the
+  // buttons you press to make the notification go away sooner."): the plugin says what those are ("Shift + J", "LB + A"), or
+  // "" = nothing closes a box now: no card. One card for the whole stack: the topmost box is always the oldest one.
+  var closeKey = '';
+  var card = null;
+  function paintCard() {
+    var on = !!closeKey && boxes.length > 0;
+    if (!on) { if (card) card.classList.remove('on'); return; }
+    if (!card) {
+      card = textEl('div', 'k-card', '');
+      card.appendChild(textEl('span', '', closeKey));
+      layer.appendChild(card);
+      void card.offsetHeight;  // laid out behind the box first, so it comes up
+    }
+    card.firstChild.textContent = closeKey;
+    card.classList.add('on');
+  }
+  window.qsoCloseKey = function (text) {
+    closeKey = String(text || '');
+    paintCard();
+  };
+
   function checkIdle() {
     if (boxes.length || waiting.length || folded || leaving || gapTimer) return;
     if (idleSentFor === lastId || lastId === 0) return;  // nothing ever shown: nothing to report
@@ -317,7 +339,7 @@
 
   // Shows waiting boxes while there is room; while some still wait, the oldest box on screen is hurried.
   function pump() {
-    if (paused()) {  return; }
+    if (paused()) { paintCard();  return; }
     while (boxes.length < max && (waiting.length || folded)) {
       if (waiting.length) {
         addBox(waiting.shift());
@@ -334,6 +356,7 @@
     } else {
       boxes.forEach(startClock);  // the backlog is through: every box's own clock runs again
     }
+    paintCard();
     
     checkIdle();
   }
@@ -465,6 +488,16 @@
     var b = boxes[0];
     b.dismissed = true;
     dismiss(b);
+  };
+
+  // 1.9.0: the plugin after this page was loaded again (Magelight UI may drop a hidden page when memory is short): its
+  // newest box id. A new page counts ids from 1, so nothing is missing before the first box it has. Nothing here at all =
+  // say "idle" for that id, or the plugin would wait for it for good.
+  window.qsoToastSync = function (id) {
+    if (gapTimer) { clearTimeout(gapTimer); giveUpGap(); }
+    lastId = Math.max(lastId, Number(id) || 0);
+    nextId = Math.max(nextId, lastId + 1);
+    checkIdle();
   };
 
   window.qsoToastPause = function (flag) {

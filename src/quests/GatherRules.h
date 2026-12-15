@@ -147,7 +147,8 @@ namespace QSO::Gather
 
     // 1.7.0-test12: a quest without a name is mostly a helper of the game or of a mod ("Buy lumber for building your house"
     // holds every line of a steward and a lumber seller). Its turn-in lines say nothing the player could follow, so it gives
-    // no marks, no counts and no READY by them. The data file may still name such a quest.
+    // no READY by them. The data file may still name such a quest. 1.9.0: a few are real fetch quests (Gray Fox Cowl), so an
+    // item counts when an open objective names it (OnlyNamed).
     inline bool Nameless(std::string_view a_name) { return std::ranges::none_of(a_name, IsWordChar); }
 
     // a_word stands in a_text as whole words; a plural ending may follow. Both lower case.
@@ -376,6 +377,16 @@ namespace QSO::Gather
             }
             n.linked = n.linked || (sure == 1 && n.need >= 2 && std::ranges::find(a_totals, n.need) != a_totals.end());
         }
+    }
+
+    // 1.9.0, for a quest without a name: only the items that one of its open objectives names stay. a_open: as the game shows
+    // them.
+    inline void OnlyNamed(std::vector<Need>& a_needs, const std::vector<std::string>& a_open)
+    {
+        std::erase_if(a_needs, [&](const Need& n) {
+            const auto name = Lower(n.name);
+            return std::ranges::none_of(a_open, [&](const std::string& o) { return HasWords(Lower(o), name); });
+        });
     }
 
     struct Verdict

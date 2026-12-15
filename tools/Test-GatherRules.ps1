@@ -9,4 +9,8 @@ cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /std:c++lates
 $rules = $LASTEXITCODE
 # 1.7.0-test12: the colours in QuickLoot's window, for every preset.
 cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /std:c++latest /EHsc /W4 /WX /Fo`"$out\\`" /Fe`"$out\test_colour.exe`" `"$project\tools\test_loot_colour.cpp`" && `"$out\test_colour.exe`" `"$project\src\quests\ItemHighlight.cpp`""
-exit [Math]::Max([Math]::Abs($rules), [Math]::Abs($LASTEXITCODE))
+$colours = $LASTEXITCODE
+# 1.9.0: who decides between Prisma UI and Magelight UI (the real Settings.cpp, in an empty folder).
+New-Item -ItemType Directory -Force -Path "$out\ui-choice" | Out-Null
+cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /std:c++latest /utf-8 /EHsc /W4 /Fo`"$out\\`" /Fe`"$out\test_ui_choice.exe`" `"$project\tools\test_ui_choice.cpp`" && `"$out\test_ui_choice.exe`" `"$out\ui-choice`" `"$project\QuestSearchOverlay.ini`" `"$project\packaging\1.9.0\uimod\Magelight UI\QuestSearchOverlay_UIMod.ini`""
+exit [Math]::Max([Math]::Max([Math]::Abs($rules), [Math]::Abs($colours)), [Math]::Abs($LASTEXITCODE))

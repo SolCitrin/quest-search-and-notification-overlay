@@ -22,7 +22,7 @@ namespace QSO::Boxes
     bool Ready() noexcept;
 
     // A quest box: its JSON members without braces ("kind":"near","head":"...","quest":"...", ...). False = the page
-    // cannot show boxes (no Prisma UI, or not loaded yet): the caller uses the game's own notification.
+    // cannot show boxes (no UI mod to draw the page, or not loaded yet): the caller uses the game's own notification.
     bool PushQuest(std::string a_fields);
     // A game line the capture part took (raw Flash-HTML text). The hook already decided the page is ready.
     void PushLine(std::uint64_t a_seq, std::string a_text);
@@ -40,6 +40,11 @@ namespace QSO::Boxes
     // The page reported "nothing on screen or waiting" for box id a_id.
     // True = a_id is the newest box sent, so the page really has nothing left.
     bool OnIdle(std::uint64_t a_id);
+    // 1.9.0, main thread: the page was loaded again (Magelight UI only): it forgot the pause and every box on it.
+    void OnPageReloaded();
+    // 1.9.0, main thread: the page is gone for this game session (Magelight UI only). No box is on screen any more, so the
+    // close key is the game's again.
+    void OnPageGone();
 
     // 1.7.0 Shift+J (and the pad's dismiss button): asks the page to close the oldest box on screen. a_how names the input
     // for the log. False = no box can be on screen now (nothing sent): the J overlay is open, boxes are held behind a
@@ -48,6 +53,12 @@ namespace QSO::Boxes
     // 1.7.0-test3: a box may be on screen now (the same test as DismissOldest): a close key that is not the open key is
     // taken from the game only then. Main thread.
     bool AnyOnScreen();
+
+    // 1.9.0, the key card on the oldest box (boxes.js qsoCloseKey). The quests part says what closes a box right now ("" =
+    // nothing does: no card); a_onMap: the world map is open. Without a source (notifications-only build) there is no card.
+    void SetCloseKeySource(std::string (*a_fn)(bool a_onMap));
+    // Main thread: the setting, the key or the input device changed while a box may be on screen.
+    void CloseKeyChanged();
 
     std::string StateText();
 

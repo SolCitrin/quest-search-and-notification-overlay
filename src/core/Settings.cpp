@@ -1,5 +1,6 @@
 #include "Settings.h"
 #include "Look.h"
+#include "View.h"
 
 #include <algorithm>
 #include <cctype>
@@ -46,6 +47,7 @@ namespace QSO::Settings
 
         // 1.2.0: the colour preset ids (boxes.js PRESETS; ids are fixed for good). Anything else falls back to 0, Thalmor.
         constexpr long kThemeIds = 29;
+        constexpr int  kBareChecked = 0x1000;  // 1.9.0: iCheckedKey of a close key without a modifier
 
         std::string Trim(std::string a_s)
         {
@@ -110,6 +112,8 @@ namespace QSO::Settings
                 a_v.openOnMap = a_value != 0;
             } else if (a_key == "ihotkey") {
                 a_v.hotkey = a_value > 0 && a_value < 0x100 ? static_cast<std::uint32_t>(a_value) : 0;
+            } else if (a_key == "ipagehost") {
+                a_v.pageHost = Clamp(a_value, 0, 2);
             } else if (a_key == "bshowcompleted") {
                 a_v.showCompleted = a_value != 0;
             } else if (a_key == "bremembersearch") {
@@ -234,6 +238,16 @@ namespace QSO::Settings
                     a_v.lastCrashSeen = Trim(line.substr(eq + 1));
                     continue;
                 }
+                // 1.9.0: the UI mod picked on the Settings page. A section of its own, written only for a choice made there:
+                // with the page keys it would be pinned by any other setting, and the installer's choice never counted.
+                if (a_pageKeysOnly && eq != std::string::npos && section == "ui mod") {
+                    if (long n = 0; Lower(Trim(line.substr(0, eq))) == "ipagehost" && ParseInt(Trim(line.substr(eq + 1)), n) && (n == 1 || n == 2)) {
+                        a_v.pageHostChoice = static_cast<int>(n);
+                    } else {
+                        logger::warn("Settings: {} line {} ignored ('{}').", a_path.filename().string(), lineNo, line);
+                    }
+                    continue;
+                }
                 // 1.7.0-test2: the clash check's and the update notices' state (player's file only; not choices).
                 if (a_pageKeysOnly && eq != std::string::npos && (section == "clash check" || section == "update notices")) {
                     const auto k = Lower(Trim(line.substr(0, eq)));
@@ -246,7 +260,10 @@ namespace QSO::Settings
                     } else if (k == "icheckedkey" && ParseInt(v, n)) {
                         // test3: modifier * 0x100 + key. test2 wrote the bare key: read as never checked, so the check runs
                         // once more (test2 cut 2 letters off the mod's name in sClashWith; this writes it again)
-                        a_v.clashCheckedCombo = n >= 0x100 && n < 0x400 ? static_cast<int>(n) : -1;
+                        // 1.9.0: a close key without Shift, Ctrl or Alt is saved as 0x1000 + key, or it would read as test2's
+                        // bare key and the check would run again at every game start
+                        a_v.clashCheckedCombo = n >= 0x100 && n < 0x400 ? static_cast<int>(n) :
+                                                n > kBareChecked && n < kBareChecked + 0x100 ? static_cast<int>(n) - kBareChecked : -1;
                     } else if ((k == "bshiftoffbycheck" || k == "bkeyoffbycheck") && ParseInt(v, n)) {
                         a_v.keyOffByCheck = n != 0;
                     } else {
@@ -339,7 +356,8 @@ namespace QSO::Settings
             }
             std::error_code ec;
             const bool clashState = g_values.clashCheckedCombo >= 0 || g_values.keyOffByCheck || !g_values.clashWith.empty();
-            if (!g_userPageKeys && g_values.lastCrashSeen.empty() && !clashState && g_values.noticesShown.empty()) {  // 1.6.0: nothing to keep
+            if (!g_userPageKeys && g_values.lastCrashSeen.empty() && !clashState && g_values.noticesShown.empty() &&
+                g_values.pageHostChoice == 0) {  // 1.6.0: nothing to keep
                 std::filesystem::remove(path, ec);
                 return;
             }
@@ -357,15 +375,19 @@ namespace QSO::Settings
                     out << k << '=' << ValueOf(g_values, k) << '\n';
                 }
             }
+            if (g_values.pageHostChoice != 0) {
+                out << "[UI mod]\niPageHost=" << g_values.pageHostChoice << '\n';  // 1.9.0: 1 Prisma UI, 2 Magelight UI
+            }
             // 1.6.0: the crash notice shows once per crash (Settings > Help > Bug report).
             if (!g_values.lastCrashSeen.empty()) {
                 out << "[Bug report]\nsLastCrashSeen=" << g_values.lastCrashSeen << '\n';
             }
             // 1.7.0: the close key clash check (runs again when the close combo changes; iCheckedKey = modifier * 0x100 +
-            // scan code) and the update notices already shown (each shows once).
+            // scan code, without a modifier kBareChecked + scan code) and the update notices already shown (each shows once).
             if (clashState) {
+                const int combo = std::max(0, g_values.clashCheckedCombo);
                 out << "[Clash check]\n"
-                    << std::format("iCheckedKey=0x{:03X}\n", g_values.clashCheckedCombo < 0 ? 0 : g_values.clashCheckedCombo)
+                    << std::format("iCheckedKey=0x{:03X}\n", combo > 0 && combo < 0x100 ? kBareChecked + combo : combo)
                     << "bKeyOffByCheck=" << (g_values.keyOffByCheck ? 1 : 0) << '\n';
                 if (!g_values.clashWith.empty()) {
                     out << "sClashWith=" << g_values.clashWith << '\n';
@@ -399,6 +421,12 @@ namespace QSO::Settings
     void Load()
     {
         ReadFile("Data/SKSE/Plugins/" QSO_FILE_STEM ".ini", g_values, false);
+        // 1.9.0: what the installer's "UI mod" page left (one key). The INI counts more if it names one itself.
+        if (const std::filesystem::path chosen = "Data/SKSE/Plugins/" QSO_FILE_STEM "_UIMod.ini"; g_values.pageHost == 0 && std::filesystem::exists(chosen)) {
+            Values v;
+            ReadFile(chosen, v, false);
+            g_values.pageHost = v.pageHost;
+        }
         g_fromIni = g_values;
         if (const auto user = UserFile(); !user.empty() && std::filesystem::exists(user)) {
             g_userPageKeys = ReadFile(user, g_values, true) > 0;
@@ -419,6 +447,17 @@ namespace QSO::Settings
     }
 
     const Values& Get() { return g_values; }
+    int           WantedHost() noexcept { return g_values.pageHostChoice ? g_values.pageHostChoice : g_values.pageHost; }
+    void          UsePrismaNext()
+    {
+        if (WantedHost() != 2) {
+            return;  // Prisma UI is first already (it could not be started this time)
+        }
+        g_values.pageHostChoice = 1;
+        logger::warn("Settings: Magelight UI cannot show the page, so Prisma UI is saved as the UI mod for the next game start "
+                     "(Settings > Display > UI mod switches back).");
+        WriteUserFile();
+    }
     bool          CaptureOn() noexcept { return g_captureOn.load(); }
     bool          BountyChangeOn() noexcept { return g_bountyChangeOn.load(); }
     int           ItemHighlightMode() noexcept { return g_itemHighlight.load(); }
@@ -427,6 +466,7 @@ namespace QSO::Settings
     int ApplyFromPage(const std::string& a_text)
     {
         int         taken = 0;
+        bool        hostPicked = false;
         std::size_t at = 0;
         while (at <= a_text.size()) {
             const auto end = std::min(a_text.find(';', at), a_text.size());
@@ -438,6 +478,15 @@ namespace QSO::Settings
                 continue;
             }
             const auto key = Lower(Trim(pair.substr(0, eq)));
+            if (key == "ipagehost") {  // 1.9.0: for the next game start; kept apart from the other choices
+                if (value == 1 || value == 2) {
+                    g_values.pageHostChoice = static_cast<int>(value);
+                    hostPicked = true;
+                    logger::info("Settings: {} picked as the UI mod on the Settings page; used from the next game start (now: {}).",
+                        value == 2 ? "Magelight UI" : "Prisma UI", View::HostName());
+                }
+                continue;
+            }
             if (std::ranges::none_of(kPageKeys, [&](const char* k) { return Lower(k) == key; })) {
                 logger::warn("Settings page sent '{}', not a page key; ignored.", key);
                 continue;
@@ -450,6 +499,9 @@ namespace QSO::Settings
                         g_values.keyDismiss ? "ON" : "off");
                 }
             }
+        }
+        if (hostPicked && !taken) {
+            WriteUserFile();
         }
         if (taken) {
             // 1.7.0-test3: never leave nothing to open the overlay with (the page sets iHotkey when it turns matching
@@ -472,7 +524,7 @@ namespace QSO::Settings
                 g_onChanged();
             }
         }
-        return taken;
+        return taken + (hostPicked ? 1 : 0);
     }
 
     void ResetToIni()
@@ -567,6 +619,8 @@ namespace QSO::Settings
         out += std::format(R"(,"sClashWith":"{}","bKeyOffByCheck":{},"iClashCombo":{})", with, g_values.keyOffByCheck ? 1 : 0,
             g_values.clashCheckedCombo);
         out += std::format(R"(,"sQuickLoot":"{}")", g_quickLoot.load());  // 1.7.0-test11: for "Mark quest items"
+        // 1.9.0: the UI mod for the next start, the one drawing this page, and whether there is a choice (both installed)
+        out += std::format(R"(,"iPageHost":{},"iPageHostNow":{},"bBothHosts":{})", WantedHost() == 2 ? 2 : 1, View::HostNumber(), View::BothHosts() ? 1 : 0);
         out += std::format(R"(,"looks":{})", Look::Json());  // 1.8.0
         return out + "}";
     }

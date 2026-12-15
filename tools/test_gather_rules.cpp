@@ -192,6 +192,19 @@ int main()
     Check(Nameless("") && Nameless("  ") && Nameless("..."), "House building (0300305D) has no name: no marks, no counts");
     Check(!Nameless("Ringmaker") && !Nameless("Smooth Jazbay") && !Nameless("A") && !Nameless("\xC3\x89lan"), "named quests count as before");
     {
+        // 1.9.0 (ROADMAP item 41): a quest without a name counts an item only while one of its open objectives names it.
+        const auto left = [](std::vector<Need> a_needs, const std::vector<std::string>& a_open) {
+            OnlyNamed(a_needs, a_open);
+            return a_needs.size();
+        };
+        const std::vector<Need> jetty{ Item(1, "Jetty", 1, 0, 1), Item(2, "Jetty", 1, 0, 2) };
+        Check(left(jetty, { "Buy lumber for building your house" }) == 0, "House building: its two Jetty items stay unmarked");
+        Check(left(jetty, {}) == 0, "no name, no open objective: nothing");
+        const std::vector<Need> cowl{ Item(1, "Gray Cowl Fragment", 1, 0, 1), Item(2, "Lockpick", 1, 0, 2) };
+        Check(left(cowl, { "Find the Gray Cowl Fragment" }) == 1 && left(cowl, { "FIND 3 GRAY COWL FRAGMENTS" }) == 1, "no name: only the item the objective names");
+        Check(left(cowl, { "Talk to the stranger" }) == 0, "no name: an objective without an item marks nothing");
+    }
+    {
         // Raven's Flight, stage 30: "I have a healing potion to spare..." takes any one of six strengths (joined by OR).
         std::vector<Condition> any(6, Or({ Kind::kItem, false, Op::kAtLeast, 1.0, 0.0, false }));
         any.back().orNext = false;

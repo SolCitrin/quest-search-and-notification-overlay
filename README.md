@@ -75,8 +75,7 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 - **Looks (1.8.0, `iLook`):** a whole style for the window and the notification boxes, picked under Settings > Display > Look.
   Plain (the default) is the overlay as it has always looked. A look is a folder in
   `PrismaUI/views/QuestSearchOverlay/looks/` with a `look.txt` (name, number, colours) and a `look.css`; without such a
-  folder the setting is not shown. `looks/hold` in this repository is The Hold: dark glass, silver and gold. A look can use
-  its own colours or any preset (`bLookColours`), and its movement can be switched off (`bMovingLight`).
+  folder the setting is not shown. A look can use its own colours or any preset (`bLookColours`), and its movement can be switched off (`bMovingLight`).
 - **Bounty boxes:** arriving in a town of a hold where you are wanted shows your bounty in that hold, and every
   change (a crime, a fine, jail, a quest) gets a box with the new amount. A new bounty in a hold whose box is still
   up counts up that box: the new total, the gold added ("+40") and a count. Works for mod holds with their own jail
@@ -157,14 +156,12 @@ version. It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE).
 It is built with CommonLibSSE-NG, which is GPL-3.0-or-later with a Modding Exception and a Linking Exception (see
 that project's `EXCEPTIONS.md`). Other parts it uses keep their own licences: spdlog (MIT), rapidcsv (BSD-3-Clause),
 DirectXTK (MIT), the QuickLoot IE API header by MissCorruption (MIT), the Magelight UI API header by Severause (MIT) and
-Prisma UI (its own licence). The fonts in
-`looks/hold`, Cinzel by Natanael Gama and Jost by Owen Earl, are under the SIL Open Font License 1.1.
+Prisma UI (its own licence).
 
 ## User appreciation
 Thanks to the players whose bug reports and ideas made this mod better:
 - **Sasspiria** - misc quests tracked from the overlay missing from the compass (fixed in 1.3.2), and J opening the overlay while typing in another mod's window (fixed in 1.3.3).
 - **EliasMrDarkness** - asked for bigger text (text size setting, added in 1.5.0) and for Magelight UI support (added in 1.9.0).
 - **Ma7ice** - asked for notification boxes over menus (Over menu style, added in 1.5.0).
-- **SethSaidThat** - ideas for the overlay's style (The Hold look, added in 1.8.0).
 - **Thegiri** - asked for Magelight UI support (added in 1.9.0).
 - **nazarethblood** - asked for Magelight UI support (added in 1.9.0).

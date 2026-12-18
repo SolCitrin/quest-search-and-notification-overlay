@@ -232,6 +232,5 @@ Thanks to the players whose bug reports and ideas made this mod better:
   overlay while typing in another mod's window (fixed in 1.3.3).
 - EliasMrDarkness: asked for bigger text (text size setting, added in 1.5.0) and for Magelight UI support (added in 1.9.0).
 - Ma7ice: asked for notification boxes over menus (Over menu style, added in 1.5.0).
-- SethSaidThat: ideas for the overlay's style.
 - Thegiri: asked for Magelight UI support (added in 1.9.0).
 - nazarethblood: asked for Magelight UI support (added in 1.9.0).

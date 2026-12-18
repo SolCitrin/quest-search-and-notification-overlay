@@ -127,8 +127,8 @@ namespace QSO
 
         void OnEvent(const ML::EventData* a_event, void*)
         {
-            if (!a_event) {
-                return;
+            if (!a_event || !api) {
+                return;  // 1.9.1: an event may still come after UnregisterMod, or Start() gave up on Magelight UI
             }
             if (a_event->type == ML::Event::RenderDead) {
                 logger::error("Magelight UI switched itself off for this session: the game's own notifications and journal are used.");
@@ -143,8 +143,11 @@ namespace QSO
             switch (a_event->type) {
             case ML::Event::ViewDomReady:
                 domReady = true;
-                broken = gaveUp = false;  // it works after all, if late
+                broken = false;
                 misses = 0;
+                if (gaveUp.exchange(false)) {
+                    HostEvents::Recovered();  // it works after all, if late
+                }
                 // Esc goes to the page (it steps back one level). Only once there is a page: until then Esc leaves UI mode.
                 api->SetEscapeCapture(view, true);
                 logger::info("Page loaded (DOM ready): boxes and the overlay can show now.");
@@ -247,6 +250,7 @@ namespace QSO
                 desc.onEvent = OnEvent;
                 if (const auto r = api->RegisterMod(&desc, &mod); r != ML::Result::Ok || !mod) {
                     a_why = std::format("it refused QSNO (result {})", static_cast<int>(r));
+                    mod = 0;
                     api = nullptr;
                     return false;
                 }
@@ -259,6 +263,10 @@ namespace QSO
                 v.layer = ML::Layer::Panel;  // the HUD layer can never take the keyboard
                 if (const auto r = api->CreateViewEx(mod, &v, &view); r != ML::Result::Ok || !view) {
                     a_why = std::format("it refused to create the view {} (result {}: {})", a_page, static_cast<int>(r), LastError());
+                    // 1.9.1: without this its later events (RenderDead) reached a QSNO that has no page on Magelight UI, and
+                    // with no Prisma UI either the game crashed
+                    api->UnregisterMod(mod);
+                    mod = 0;
                     view = 0;
                     api = nullptr;
                     return false;

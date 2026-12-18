@@ -48,7 +48,7 @@ struct Case
     {
         bool handIn = false;
         for (const auto& o : open) {
-            handIn = handIn || HandsOver(Lower(o)) || ReturnsWith(Lower(o));
+            handIn = handIn || HandsOver(Lower(o)) || FindsAndHandsOver(Lower(o)) || ReturnsWith(Lower(o));
         }
         Link(needs, open, totals);
         v = Judge(needs, open, handIn);
@@ -94,6 +94,30 @@ int main()
     Check(!HandsOver("bring 500 gold to the jarl") && !HandsOver("pay the bounty"), "payments");
     Check(HandsOver("bring flawless sapphires, gold ore and a mammoth tusk to madesi"), "gold ore is no payment");
     Check(ReturnsWith("return to sinderion with 30 crimson nirnroots"), "return with");
+    // 1.9.1 (item 106): real texts of Legacy of the Dragonborn and LoreRim that only wait
+    for (const char* t : { "give madras a few days to get the project started", "give latoria a day to decipher the pages",
+             "give auryen a couple days to prepare", "give auryen a couple of days", "give ikard time", "give ikard time to work.",
+             "give megara some time", "give him some more time to think", "give captain aldis two more days", "return in a few days to check up on madras",
+             "give it time" }) {
+        Check(!HandsOver(t), t);
+    }
+    for (const char* t : { "give the letter to sam in two days", "give sam the book of time", "give the note to ikard", "give the amulet of time to talos",
+             "give one day old bread to brenuin", "return the index to urag", "give serana the elder scroll", "give the time crystal to neloth",
+             "bring the ore to him within three days", "take the in between book to urag" }) {
+        Check(HandsOver(t), t);
+    }
+    for (const char* t : { "gather and return any ruined books to latoria", "find the amulet and give it to serana", "collect the pelts and bring them to temba" }) {
+        Check(FindsAndHandsOver(t) && !HandsOver(t), t);  // never by the text alone: the step is open before anything is found
+    }
+    for (const char* t : { "find the caravan and return to ahkari", "collect 500 gold and bring it to maven", "talk to ikard and give him time to think" }) {
+        Check(!FindsAndHandsOver(t), t);
+    }
+    {
+        Case c({ Item(1, "Ruined Book", 20, 12) }, { "Gather and return any ruined books to Latoria" });
+        Check(c.v.tooFew && !c.v.enough, "One Man's Junk 12/20: not READY");
+        Case d({ Item(1, "Ruined Book", 20, 20) }, { "Gather and return any ruined books to Latoria" });
+        Check(d.v.enough && !d.v.tooFew, "One Man's Junk 20/20: READY");
+    }
 
     // ---- quests ----
     {
@@ -266,6 +290,20 @@ int main()
         needs = job(0);
         v = Judge(needs, { "Deliver Gold Diamond Ring to Arcadia" }, true);
         Check(v.tooFew && !v.enough, "ring job, ring gone: not READY");
+        // 1.9.1: a job for one thing and a counted job in one quest (no known quest has both)
+        needs = job(1);
+        needs.push_back(Item(2, "Iron Ore", 10, 4));
+        needs.back().source = Source::kObjective;
+        needs.back().linked = true;
+        v = Judge(needs, { "Deliver Gold Diamond Ring to Arcadia" }, true);
+        Check(v.tooFew && !v.enough, "ring carried, 4 of 10 ore: not READY");
+        needs.back().have = 10;
+        v = Judge(needs, { "Deliver Gold Diamond Ring to Arcadia" }, true);
+        Check(v.enough && !v.tooFew, "ring and all ore carried: READY");
+        std::vector<Need> two = job(1);
+        two.push_back(Item(3, "Jazbay Grapes", 20, 3));
+        Link(two, { "Bring the grapes to Avrusa" }, {});
+        Check(two[1].linked, "the one-thing job does not make the other item unsure");
     }
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

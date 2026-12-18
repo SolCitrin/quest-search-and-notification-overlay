@@ -55,5 +55,6 @@ namespace QSO
         // The host cannot show the page, for the rest of this game session (Magelight UI only). a_why = for the player, ends a
         // sentence that starts with the host's name.
         void Failed(const std::string& a_why);
+        void Recovered();                            // 1.9.1: after Failed, the page loaded after all: everything works again
     }
 }

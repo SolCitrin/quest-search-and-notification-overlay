@@ -762,7 +762,7 @@ namespace QSO::Ready
                 if (o.state == 1) {
                     const auto text = Lower(o.text);
                     a_w.open.push_back(o.text);
-                    a_w.handIn = a_w.handIn || Gather::HandsOver(text) || Gather::ReturnsWith(text) || DeliversIt(a_w.quest, o.index);
+                    a_w.handIn = a_w.handIn || Gather::HandsOver(text) || Gather::FindsAndHandsOver(text) || Gather::ReturnsWith(text) || DeliversIt(a_w.quest, o.index);
                 }
             }
             if (const auto sections = SectionsFor(e, a_w.quest); !sections.empty()) {

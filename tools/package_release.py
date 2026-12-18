@@ -10,7 +10,7 @@ Layout inside the zip:
   README.txt                            what it is, requirements, installing by hand
 No source code goes in. Nothing is overwritten: the zip must not exist yet.
 
-Usage: python -I tools/package_release.py [version]   (default 1.9.0)
+Usage: python -I tools/package_release.py [version]   (default 1.9.1)
 A test version ("1.9.0-magelight3") makes a zip to try the installer with: texts of 1.9.0, and the test package's files, its
 extra scripts included. Never publish that one (tools/release_check.py refuses it).
 """
@@ -20,7 +20,7 @@ import sys
 import zipfile
 import xml.dom.minidom
 
-version = sys.argv[1] if len(sys.argv) > 1 else '1.9.0'
+version = sys.argv[1] if len(sys.argv) > 1 else '1.9.1'
 project = pathlib.Path(__file__).resolve().parent.parent
 core = project / 'dist' / f'Quest Search and Notification Overlay {version}'
 addons = project / 'addons' / 'tweenmenu-overhaul'

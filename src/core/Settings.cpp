@@ -21,6 +21,7 @@ namespace QSO::Settings
         std::atomic<bool> g_bountyChangeOn{ true };  // 1.3.0: mirror of g_values.bountyChange for the hook's thread
         std::atomic<int>  g_itemHighlight{ 2 };      // 1.7.0: mirror of g_values.itemHighlight for QuickLoot IE's callbacks
         std::atomic<const char*> g_quickLoot{ "none" };  // 1.7.0-test11: ItemHighlight.cpp
+        int               g_hostBefore = -1;         // 1.9.1: pageHostChoice before UsePrismaNext() changed it; -1 = it did not
 
 
         void Mirror()
@@ -453,9 +454,19 @@ namespace QSO::Settings
         if (WantedHost() != 2) {
             return;  // Prisma UI is first already (it could not be started this time)
         }
+        g_hostBefore = g_values.pageHostChoice;
         g_values.pageHostChoice = 1;
         logger::warn("Settings: Magelight UI cannot show the page, so Prisma UI is saved as the UI mod for the next game start "
                      "(Settings > Display > UI mod switches back).");
+        WriteUserFile();
+    }
+    void          UndoPrismaNext()
+    {
+        if (g_hostBefore < 0) {
+            return;  // not switched by us, or the player has picked one since
+        }
+        g_values.pageHostChoice = std::exchange(g_hostBefore, -1);
+        logger::info("Settings: Magelight UI works after all, so it stays the UI mod for the next game start.");
         WriteUserFile();
     }
     bool          CaptureOn() noexcept { return g_captureOn.load(); }
@@ -481,6 +492,7 @@ namespace QSO::Settings
             if (key == "ipagehost") {  // 1.9.0: for the next game start; kept apart from the other choices
                 if (value == 1 || value == 2) {
                     g_values.pageHostChoice = static_cast<int>(value);
+                    g_hostBefore = -1;
                     hostPicked = true;
                     logger::info("Settings: {} picked as the UI mod on the Settings page; used from the next game start (now: {}).",
                         value == 2 ? "Magelight UI" : "Prisma UI", View::HostName());
@@ -531,6 +543,7 @@ namespace QSO::Settings
     {
         const auto keep = g_values;
         g_values = g_fromIni;
+        g_hostBefore = -1;
         g_values.lastCrashSeen = keep.lastCrashSeen;  // 1.6.0: not a choice; the crash notice still shows once per crash
         // 1.7.0-test2: not choices either: the clash check's result and the notices already shown.
         g_values.clashCheckedCombo = keep.clashCheckedCombo;

@@ -73,6 +73,7 @@ namespace
         Settings::g_values = {};
         Settings::g_fromIni = {};
         Settings::g_userPageKeys = false;
+        Settings::g_hostBefore = -1;
         Settings::Load();
         return Settings::WantedHost();
     }
@@ -132,6 +133,24 @@ int main(int a_argc, char** a_argv)
     Start();
     Settings::UsePrismaNext();
     Check("nothing is written when Prisma UI is first anyway", !std::filesystem::exists(kUser));
+    // 1.9.1: the page loads late, after QSNO gave up on it (HostEvents::Recovered).
+    Write(kIni, shipped);
+    Write(kChosen, chosenMagelight);
+    Start();
+    Settings::UsePrismaNext();
+    Settings::UndoPrismaNext();
+    Check("loaded late: the installer's Magelight UI again, no file left behind", Start() == 2 && !std::filesystem::exists(kUser));
+    Settings::ApplyFromPage("iPageHost=2");
+    Settings::UsePrismaNext();
+    Settings::UndoPrismaNext();
+    Check("loaded late: the page's own pick is back", Read(kUser).find("iPageHost=2") != std::string::npos && Start() == 2);
+    Settings::UsePrismaNext();
+    Settings::ApplyFromPage("iPageHost=1");
+    Settings::UndoPrismaNext();
+    Check("loaded late, but the player picked Prisma UI since: his pick stays", Start() == 1);
+    Settings::UndoPrismaNext();
+    Check("nothing to take back: nothing changes", Start() == 1);
+    std::filesystem::remove(kChosen);
     std::filesystem::remove(kUser);
     Write(kIni, "[General]\niPageHost=2\n");
     Check("INI names one itself: beats the installer", Start() == 2);

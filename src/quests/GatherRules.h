@@ -252,6 +252,19 @@ namespace QSO::Gather
 
     inline bool IsPayment(std::string_view a_lower) { return a_lower.starts_with("pay") || a_lower.find(" gold") != std::string_view::npos; }
 
+    // 1.9.1: "Give Madras a few days to get the project started", "Give Megara some time": what is given is time, so the quest
+    // only waits. The words before the time name a person, so "Give the letter to Sam in two days" and "Give Sam the Book of
+    // Time" are no match. Lower case.
+    inline bool GivesTime(std::string_view a_lower)
+    {
+        static const std::regex rx(
+            R"rx(give\s+(?:(?!to\b|in\b|within\b|after\b|before\b|for\b|every\b|of\b)\S+\s+){0,4}?)rx"
+            R"rx((?:(?:an?|one|two|three|four|five|six|seven|several|some|\d+|a\s+few|a\s+couple(?:\s+of)?)\s+(?:more\s+)?)rx"
+            R"rx((?:minute|hour|day|night|week|month|moment)s?|(?:some\s+|more\s+|enough\s+|a\s+little\s+|a\s+bit\s+of\s+)*time))rx"
+            R"rx((?=\s*(?:$|[.,;:!(]|to\b)).*)rx");
+        return a_lower.starts_with("give ") && std::regex_match(a_lower.begin(), a_lower.end(), rx);
+    }
+
     // The objective hands something over: "Bring / Deliver / Give <thing>", "Return / Take <thing> to". Never a bare
     // "Return to X" (a story step). Lower case.
     inline bool HandsOver(std::string_view a_lower)
@@ -262,6 +275,9 @@ namespace QSO::Gather
                 return false;
             }
         }
+        if (GivesTime(a_lower)) {
+            return false;
+        }
         for (const std::string_view verb : { "bring ", "deliver ", "give " }) {
             if (a_lower.starts_with(verb)) {
                 return true;
@@ -270,7 +286,28 @@ namespace QSO::Gather
         for (const std::string_view verb : { "return ", "take " }) {
             if (a_lower.starts_with(verb)) {
                 const auto rest = a_lower.substr(verb.size());
-                if (!rest.starts_with("to ") && rest.find(" to ") != std::string_view::npos) {
+                // 1.9.1: "Return in a few days to check up on it" only waits
+                if (!rest.starts_with("to ") && !rest.starts_with("in ") && !rest.starts_with("after ") &&
+                    rest.find(" to ") != std::string_view::npos) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // 1.9.1: one step finds it and hands it over: "Gather and return any ruined books to Latoria", "Find the amulet and give it
+    // to Serana". Only beside an item count: the step is open from the start, so its text alone says nothing about READY.
+    // Lower case.
+    inline bool FindsAndHandsOver(std::string_view a_lower)
+    {
+        if (IsPayment(a_lower)) {
+            return false;
+        }
+        for (const std::string_view verb : { " and return ", " and bring ", " and give ", " and deliver " }) {
+            if (const auto at = a_lower.find(verb); at != std::string_view::npos) {
+                const auto rest = a_lower.substr(at + verb.size());
+                if (!rest.starts_with("to ") && rest.find(" to ") != std::string_view::npos && !GivesTime(a_lower.substr(at + 5))) {
                     return true;
                 }
             }
@@ -365,7 +402,7 @@ namespace QSO::Gather
     // shown objective, done ones too ("Find Jazbay Grapes (20/20)", then "Bring them to ...").
     inline void Link(std::vector<Need>& a_needs, const std::vector<std::string>& a_open, const std::vector<int>& a_totals)
     {
-        const auto sure = std::ranges::count_if(a_needs, [](const Need& n) { return n.known; });
+        const auto sure = std::ranges::count_if(a_needs, [](const Need& n) { return n.known && !n.single; });  // 1.9.1: !single
         for (auto& n : a_needs) {
             if (n.linked || !n.known) {
                 continue;
@@ -415,6 +452,7 @@ namespace QSO::Gather
                 return n.known && HasWords(text, Lower(n.name));
             }) >= 2;
         });
+        const bool oneThing = std::ranges::any_of(a_needs, [](const Need& n) { return n.known && n.single; });
         const auto sureNeeds = std::ranges::count_if(a_needs, [](const Need& n) { return n.known && n.source != Source::kObjective; });
         for (auto& n : a_needs) {
             if (!n.known) {
@@ -424,7 +462,7 @@ namespace QSO::Gather
             if (n.source == Source::kObjective) {  // Missives: its own script and text decide READY, as before
                 n.still = a_handIn && !n.Enough() && !n.single;
                 n.show = !n.single;  // "Find a copy of X" needs no "0/1"
-                if (n.single) {
+                if (n.single || oneThing) {  // 1.9.1: a counted job beside a job for one thing counts too
                     linked = true;
                     allThere = allThere && n.Enough();
                     v.tooFew = v.tooFew || (a_handIn && !n.Enough());

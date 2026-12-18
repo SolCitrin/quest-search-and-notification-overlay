@@ -173,6 +173,9 @@ namespace QSO::HostEvents
 
     void Failed(const std::string& a_why)
     {
+        if (!host) {
+            return;  // 1.9.1: no page of ours runs on it
+        }
         failed = a_why;
         logger::error("{} {}.", host->Name(), a_why);
         if (!Exists()) {
@@ -187,6 +190,13 @@ namespace QSO::HostEvents
         if (onHostFailed) {
             onHostFailed();
         }
+    }
+
+    void Recovered()
+    {
+        logger::info("{} shows the page after all.", host ? host->Name() : "none");
+        failed.clear();
+        Settings::UndoPrismaNext();
     }
 
     void PageReloaded()

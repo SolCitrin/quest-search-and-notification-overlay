@@ -116,6 +116,8 @@ namespace QSO::Settings
     // 1.9.0, main thread: both UI mods are installed and Magelight UI cannot show the page: Prisma UI from the next game start.
     // Saved as the Settings page's choice, since that one beats the INI and the installer. Picking Magelight UI there later works.
     void UsePrismaNext();
+    // 1.9.1, main thread: the page loaded after all: takes UsePrismaNext() back, unless the player picked a UI mod since.
+    void UndoPrismaNext();
     // Forget the player's file: back to what QuestSearchOverlay.ini says.
     void ResetToIni();
     // The keys the Settings page can change, as a JSON object for the page.

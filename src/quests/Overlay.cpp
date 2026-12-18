@@ -390,7 +390,13 @@ namespace QSO::Overlay
         }
         std::thread([] {
             std::this_thread::sleep_for(std::chrono::seconds(3));
-            SKSE::GetTaskInterface()->AddTask([] { RE::DebugMessageBox(MissingText().c_str()); });
+            SKSE::GetTaskInterface()->AddTask([] {
+                if (View::CanOpen()) {
+                    told = false;  // 1.9.1: the page loaded in the meantime: nothing to tell
+                    return;
+                }
+                RE::DebugMessageBox(MissingText().c_str());
+            });
         }).detach();
     }
 

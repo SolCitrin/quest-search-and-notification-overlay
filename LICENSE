@@ -1,0 +1,20 @@
+Quest Search and Notification Overlay
+Copyright (c) 2026 SolCitrin
+
+This licence covers version 1.10.0 and later. Versions up to 1.9.1 were released under the GNU GPL version 3 and
+stay under it.
+
+You may:
+- make patches, translations and add-ons for this mod and share them, if you credit SolCitrin and list this mod as
+  required (they should not contain this mod's own files);
+- include this mod in mod lists and mod packs, unchanged, with credit to SolCitrin.
+
+You may not:
+- re-upload this mod, changed or unchanged, anywhere else without asking SolCitrin first;
+- sell this mod or any part of it, or put it behind a paywall.
+
+The DLL contains code from other projects under their own licences, and the looks carry fonts under the SIL Open
+Font License. Their notices are in QuestSearchOverlay-THIRD-PARTY.txt, next to this file. Those licences cover only
+their own code and fonts.
+
+This mod comes as it is, without any warranty.

@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in Quest Search and Notification Overlay doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The logs below answer most questions straight away, so please attach them.
+        Issues are public: you may want to replace your Windows user name in the log's file paths before attaching.
+
+  - type: input
+    id: qsno-version
+    attributes:
+      label: QSNO version from the log
+      description: >
+        The first line of Documents\My Games\Skyrim Special Edition\SKSE\QuestSearchOverlay.log, for example
+        "Quest Search and Notification Overlay 1.3.3 loading (game 1-6-1170-0 ...)". This shows the version that
+        actually loaded, which can differ from the one you downloaded.
+      placeholder: Quest Search and Notification Overlay 1.3.3 loading (game 1-6-1170-0; ...)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: game-version
+    attributes:
+      label: Skyrim version
+      options:
+        - "1.6.1170"
+        - "1.7.104 (newest Steam)"
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: Pressing J while typing in Outfit Distributor opens the overlay. I expected J to type a "j".
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen
+      placeholder: |
+        1. Open Outfit Distributor (F8)
+        2. Click into a text field
+        3. Type J
+    validations:
+      required: true
+
+  - type: textarea
+    id: other-mods
+    attributes:
+      label: Mod manager and related mods
+      description: >
+        Your mod manager (MO2, Vortex...) and any mods that add menus, windows, hotkeys or notifications
+        (menu hubs, typing/hotkey managers, HUD or notification mods). No need for the whole load order.
+      placeholder: MO2. Risa's All In One Menu, Outfit Distributor SKSE, Typing Mode.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >
+        Drag the files in here, right after the problem happened (the game overwrites them on the next launch).
+        QuestSearchOverlay.log is in Documents\My Games\Skyrim Special Edition\SKSE. If another mod is involved,
+        its log from the same folder helps too. A crash log (Crash Logger) is welcome for crashes.
+      placeholder: Drop QuestSearchOverlay.log here.

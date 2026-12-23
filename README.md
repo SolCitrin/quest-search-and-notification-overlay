@@ -224,6 +224,22 @@ if (!show || !show("My Mod", "Something you should know.", "My Mod's menu > Gene
   breaks become spaces.
 - You can call it from any thread. It never throws.
 
+Known issue
+-----------
+On some PCs the mod switches itself off. This happens when your Windows user name, or the path to your Documents folder,
+has letters that your PC's language setting doesn't cover: for example a Russian, Polish or Chinese name on an English
+Windows. SKSE may then say at the start that a DLL plugin has failed to load correctly, J opens the game's own journal,
+and no notification boxes show. All versions so far have this problem. A later version will fix it.
+
+Until then, a Windows setting gets around it (Windows 10 and 11):
+1. Press Win+R, type intl.cpl and press Enter. The Region window opens.
+2. Open the Administrative tab and click "Change system locale...".
+3. Tick "Beta: Use Unicode UTF-8 for worldwide language support" and click OK.
+4. Restart Windows.
+
+This setting is for the whole PC, not only for Skyrim, and some older programs can show wrong letters with it. To switch
+it back, untick the box in the same place and restart again.
+
 Licence
 -------
 From 1.10.0 QSNO has its own licence (SKSE/Plugins/QuestSearchOverlay-LICENSE.txt): credit SolCitrin, no re-uploads

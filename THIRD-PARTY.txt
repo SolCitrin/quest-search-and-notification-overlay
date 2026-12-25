@@ -157,6 +157,8 @@ SOFTWARE.
 ==============================================================================
 Fonts in the looks (PrismaUI/views/QuestSearchOverlay/looks/<look>/), since 1.10.0
 ==============================================================================
-Jost (Aetherium, Firmament, Skyforge) and Almendra (Welkynd, Temple Glass) are licensed under the SIL Open Font
-License, version 1.1. Each look folder holds the full licence next to its font files (Jost-OFL.txt, Almendra-OFL.txt).
+Jost (Aetherium, Firmament, Skyforge), Almendra (Welkynd, Temple Glass) and Archivo Narrow (Vanilla, since 1.15.0) are
+licensed under the SIL Open Font License, version 1.1. Each look folder holds the full licence next to its font files
+(Jost-OFL.txt, Almendra-OFL.txt, ArchivoNarrow-OFL.txt).
+Archivo Narrow: Copyright 2019 The Archivo Narrow Project Authors (https://github.com/Omnibus-Type/ArchivoNarrow).
 The drawings of the looks are SolCitrin's own, made by code, and are covered by QuestSearchOverlay-LICENSE.txt.

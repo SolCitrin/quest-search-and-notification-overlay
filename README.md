@@ -1,4 +1,4 @@
-Quest Search and Notification Overlay 1.10.0
+Quest Search and Notification Overlay 1.15.0
 ===========================================
 
 Description
@@ -15,17 +15,18 @@ Main features
   window closes" (off by default: the search box is empty every time you open the window).
 - Tabs: Pinned, Nearby, Ready, Main, Side, Misc, Completed, Hidden, Notifications, plus System and General Stats, which open
   the game's own journal on that tab.
-- Keyboard, mouse or controller. A gold ring moves with the arrow keys or the D-pad: left to the tabs, right into the
+- Keyboard, mouse or controller. A ring moves with the arrow keys or the D-pad: left to the tabs, right into the
   details, up to the buttons and the search box. Enter (or A) presses. Hover a quest with the mouse to preview it.
-- W, A, S and D move the gold ring too (new in 1.7.0), like the arrow keys. In the search box they type letters. Can be
+- W, A, S and D move the ring too (new in 1.7.0), like the arrow keys. In the search box they type letters. Can be
   switched off (Settings > Quest list > "W, A, S, D move too").
 - Changed in 1.7.0: Enter in the search box now takes you to the quest list. Press Enter there to track a quest. Before,
-  Enter in the search box tracked the top result at once. If nothing matches your search, Enter moves the gold ring to
+  Enter in the search box tracked the top result at once. If nothing matches your search, Enter moves the ring to
   the tabs, so you can carry on with W, A, S, D or the arrow keys.
 - Marked quest items (new in 1.7.0): items your open quests ask for get a coloured bar at the left of their row in the
   inventory, container, barter and gift menus. While you still need more of the item, the bar glows and slowly pulses,
   strongest when the quest is tracked or pinned. Once you carry enough of that item, its bar is dim and still, and an
-  item you already handed in loses its mark. In QuickLoot IE the item's name is coloured (version 4.1 or newer, or the
+  item you already handed in loses its mark. Items a quest wants you to hand out, like the pamphlets in Spread the Love,
+  keep pulsing while you carry any (new in 1.15.0). In QuickLoot IE the item's name is coloured (version 4.1 or newer, or the
   older 3.4; with another version only the menus are marked). It covers the same kind of jobs as Ready to turn in:
   missives, favours and fetch quests that want an item. Quests you hid in this mod don't count, and items the game
   itself protects as quest items are not marked.
@@ -41,20 +42,26 @@ Main features
   shows the key as "Open Quests". If you picked your own open key, only that key opens the list, not Start.
 - The line at the bottom of the overlay (changed in 1.7.0) always says what the keys do where you are. In the search
   box, for example, Enter takes you to the quest list. It changes to the button names while you use a controller.
-- Group headings fold with the keyboard and controller too (new in 1.7.0): the gold ring stops on a heading, and
+- Group headings fold with the keyboard and controller too (new in 1.7.0): the ring stops on a heading, and
   Enter (or A) folds or unfolds it.
 - Shift+J closes the oldest notification box on screen, one per press (new in 1.7.0). It never opens the overlay, also
   while you sprint. Pick another key in Settings > Boxes > Closing boxes early > Keyboard: click the key, then press
   the new one (Shift+ / Alt+ / Ctrl+ key accepted), or choose Off. On a controller, pick two buttons there: hold one,
   then press the other (off by default).
+- Hold to close them all (new in 1.15.0): keep holding the key (or the two controller buttons). After a second the other
+  boxes close too, one after another, until you let go. A short press still closes only one.
 - Key card (new in 1.9.0): a small card on the topmost box shows the key that closes it, or the two buttons while you use a
   controller. No card shows when closing by key is off.
 - Untrack all asks first (new in 1.9.0): the button turns into a glowing "Are you sure?". Press it again to untrack every
   quest. Move away, press Esc (or B) or wait five seconds, and nothing is untracked.
-- Settings explanations (changed in 1.9.0): point at a row with a "?", or move the gold ring to it, and its explanation
+- Close button (new in 1.15.0): beside Settings, for the mouse, the keyboard and the controller.
+- Help on every button (new in 1.15.0): rest the mouse on a button or tab to read what it does. "More below" shows when a
+  list or a text goes on further down, and right-click on Sort goes back one order.
+- Settings explanations (changed in 1.9.0): point at a row with a "?", or move the ring to it, and its explanation
   shows beside it.
 - Open key (new in 1.7.0): Settings > Quest list > Journal key. With "Match vanilla keybind for journal" on (the
-  default) the game's Journal key opens the overlay. Turn it off to pick another key: click Open key, then press it.
+  default) the game's Journal key opens the overlay. Turn it off to pick another key: click Open key, then press it. The row
+  tells you what else uses that key, and the console key can't be picked (new in 1.15.0).
 - Close key check (new in 1.7.0): at the first start, and whenever the close key changes, QSNO looks for anything else
   that already uses it: the game's own controls and the key settings in other mods' config files (SKSE plugin
   INI / JSON / TOML / YAML files and MCM Helper menus). If it finds one, a one-time purple "Notice" box names it; the
@@ -64,14 +71,15 @@ Main features
   there's an issue.
 - Controller: tap Start to open and close it, hold Start for the game's pause menu. The layout uses Xbox button names;
   PlayStation pads should work through Steam Input (or DS4Windows).
-- Looks (new in 1.10.0): Settings > Display > Look. Plain is the overlay as it has always looked (the default). Five
-  looks of its own draw the window, the Settings page and the notification boxes: Aetherium (Dwemer brass with a blue
+- Looks (new in 1.10.0): Settings > Display > Look. Vanilla (new in 1.15.0) fits the game's own menus and is what a new
+  install starts with. Plain is the overlay as it was before. Five more looks draw the window, the Settings page and the
+  notification boxes: Aetherium (Dwemer brass with a blue
   light running through it), Welkynd (Ayleid stone and a breathing crystal light), Firmament (the night sky and its
   stars), Skyforge (carved iron with fire behind the runes) and Temple Glass (coloured sunlight through a temple
   window). Each starts in its own colours; pick any colour preset and it takes those instead. "The look's own colours"
   in the Colours list brings them back. With Moving light off, nothing in a look moves. To remove a look, delete its
   folder in PrismaUI/views/QuestSearchOverlay/looks.
-- 29 colour presets (Settings > Display > Colours): Thalmor gold (the default), the factions, the holds, Dwemer,
+- 29 colour presets (Settings > Display > Colours): Thalmor gold, the factions, the holds, Dwemer,
   Daedric and more, plus High contrast and Colour-blind safe. The notification boxes take the same colours.
 - Bounty boxes: arriving in a town where you are wanted shows your bounty in that hold, and every change (a crime,
   a fine, jail, a quest) shows a box with the new amount. Both can be switched off (Settings > Messages > Crime).
@@ -107,6 +115,8 @@ Requirements
 - One of these two mods, which draw the overlay and the boxes (new in 1.9.0: it can be either one):
   - Prisma UI: 1.4.1 or newer on 1.6.1170; 1.5.0 or newer on 1.7.104 (tested with 1.4.1 and 1.5.1), or
   - Magelight UI: 1.10.0 or newer.
+  With Prisma UI you also need Media Keys Fix SKSE: without it the arrow keys and typing don't work in the overlay. On
+  1.7.104 you need 1.0.2 or newer (tested with 1.0.1 on 1.6.1170 and 1.0.2 on 1.7.104).
   With both installed, you choose: in the installer, or in game under Settings > Display > UI mod (then restart the
   game). That row is only there when you have both. If you never choose, Prisma UI is used.
 - Optional: SkyUI, for the marks in the item menus (see Compatibility).
@@ -182,6 +192,15 @@ QuestSearchOverlay.ini by hand, keep a copy: the new file takes its place.
 
 Settings: open the overlay, then the Settings button, or edit SKSE/Plugins/QuestSearchOverlay.ini.
 
+Known issue
+-----------
+On some PCs, versions up to 1.10.0 switch themselves off: the Windows user name, or the path to the Documents folder,
+has letters the PC's language setting doesn't cover (a Russian, Polish or Chinese name on an English Windows, for
+example). 1.15.0 should fix this, but I can't test it on such a PC. If J still opens the game's own journal and no
+notification boxes show, please report it. Until then this Windows setting gets around it: press Win+R, type intl.cpl,
+open the Administrative tab, click "Change system locale...", tick "Beta: Use Unicode UTF-8 for worldwide language
+support" and restart. It is for the whole PC, and some older programs can show wrong letters with it.
+
 Reporting a bug
 ---------------
 Open the overlay, then Settings > Help, and click "Create bug report". Send the .zip it makes through "Report on
@@ -224,22 +243,6 @@ if (!show || !show("My Mod", "Something you should know.", "My Mod's menu > Gene
   breaks become spaces.
 - You can call it from any thread. It never throws.
 
-Known issue
------------
-On some PCs the mod switches itself off. This happens when your Windows user name, or the path to your Documents folder,
-has letters that your PC's language setting doesn't cover: for example a Russian, Polish or Chinese name on an English
-Windows. SKSE may then say at the start that a DLL plugin has failed to load correctly, J opens the game's own journal,
-and no notification boxes show. All versions so far have this problem. A later version will fix it.
-
-Until then, a Windows setting gets around it (Windows 10 and 11):
-1. Press Win+R, type intl.cpl and press Enter. The Region window opens.
-2. Open the Administrative tab and click "Change system locale...".
-3. Tick "Beta: Use Unicode UTF-8 for worldwide language support" and click OK.
-4. Restart Windows.
-
-This setting is for the whole PC, not only for Skyrim, and some older programs can show wrong letters with it. To switch
-it back, untick the box in the same place and restart again.
-
 Licence
 -------
 From 1.10.0 QSNO has its own licence (SKSE/Plugins/QuestSearchOverlay-LICENSE.txt): credit SolCitrin, no re-uploads
@@ -250,8 +253,9 @@ Shout outs
 ----------
 The Prisma UI team; Severause for Magelight UI; Zzyxz, alandtse and the CommonLibSSE-NG contributors; the SKSE team and meh321
 (Address Library); JPSteel2 for TweenMenu Overhaul; MissCorruption for QuickLoot IE and its API; Completionist NG, whose
-way of marking SkyUI rows showed how to do it (no code was used). Owen Earl for the Jost font and Ana Sanfelippo for the
-Almendra font (SIL Open Font License; the licences are next to the fonts in each look's folder).
+way of marking SkyUI rows showed how to do it (no code was used). Owen Earl for the Jost font, Ana Sanfelippo for the
+Almendra font and Omnibus-Type for the Archivo Narrow font (SIL Open Font License;
+the licences are next to the fonts in each look's folder).
 
 User appreciation
 -----------------

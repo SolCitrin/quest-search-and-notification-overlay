@@ -1,4 +1,4 @@
-Quest Search and Notification Overlay 1.15.0
+Quest Search and Notification Overlay 1.17.0
 ===========================================
 
 Description
@@ -99,8 +99,10 @@ Main features
   bounty boxes and game notifications. "+Time for long notes" (on by default) gives long boxes a little extra time;
   off, every box stays exactly its timer.
 - Bug report (Settings > Help): "Create bug report" puts this mod's logs, the newest crash logs and a
-  summary of your versions and settings into one .zip, with your Windows user name and your character's name taken out, and shows it in Windows
-  Explorer. The Help tab also lists where the mod keeps its files.
+  summary of your versions and settings into one .zip and shows it in Windows Explorer. Your Windows user name, your
+  PC's name, your Documents folder and your characters' names are taken out (see Known issues for what can stay). For
+  that, the mod keeps a small list of your characters' names in QuestSearchOverlay_Characters.txt beside its log. The
+  list is never put into a report, and you can delete it. The Help tab also lists where the mod keeps its files.
 - Crash notice: if a crash log since the last check names this mod, the overlay shows a yellow notice with Go to
   Settings and Dismiss. It stays until you dismiss it, once per crash. Crash Logger is recommended: without it there is
   no notice, and the Help tab says so.
@@ -109,14 +111,16 @@ Main features
 
 Requirements
 ------------
-- Skyrim 1.6.1170 or 1.7.104, the newest Steam version (not Skyrim SE 1.5.97, not Skyrim VR).
-- SKSE64 for your game version (tested with 2.2.6 on 1.6.1170 and 2.3.1 on 1.7.104).
+- Skyrim 1.5.97 (new in 1.17.0), 1.6.1170 or 1.7.104, the newest Steam version. 1.5.97 is tested only by script, in a
+  small setup (see Known issues). Not for Skyrim VR.
+- SKSE64 for your game version (tested with 2.0.20 on 1.5.97, 2.2.6 on 1.6.1170 and 2.3.1 on 1.7.104).
 - Address Library for SKSE Plugins (All in One; tested with version 13).
 - One of these two mods, which draw the overlay and the boxes (new in 1.9.0: it can be either one):
-  - Prisma UI: 1.4.1 or newer on 1.6.1170; 1.5.0 or newer on 1.7.104 (tested with 1.4.1 and 1.5.1), or
-  - Magelight UI: 1.10.0 or newer.
+  - Prisma UI: 1.4.1 or newer on 1.6.1170; 1.5.0 or newer on 1.7.104 (tested with 1.4.1 and 1.5.1);
+    on 1.5.97 only 1.5.1 is tested, or
+  - Magelight UI: 1.10.0 or newer (tested with 1.11.0; not tested on 1.5.97).
   With Prisma UI you also need Media Keys Fix SKSE: without it the arrow keys and typing don't work in the overlay. On
-  1.7.104 you need 1.0.2 or newer (tested with 1.0.1 on 1.6.1170 and 1.0.2 on 1.7.104).
+  1.7.104 you need 1.0.2 or newer (tested with 1.0.1 on 1.6.1170, and 1.0.2 on 1.5.97 and 1.7.104).
   With both installed, you choose: in the installer, or in game under Settings > Display > UI mod (then restart the
   game). That row is only there when you have both. If you never choose, Prisma UI is used.
 - Optional: SkyUI, for the marks in the item menus (see Compatibility).
@@ -168,6 +172,24 @@ Compatibility
 - No plugin (.esp). Safe to add or remove mid-playthrough. Pins and hidden quests are kept in the SKSE co-save (the
   .skse file next to each save); after removal they are simply ignored.
 
+Known issues
+------------
+- Bug reports: look through a report before you share it. A character you last played before 1.17.0 in another Mod
+  Organizer profile can still be named in it, and a crash log can show a name that is part of some other folder's path.
+- Skyrim 1.5.97 is tested only by script, in a small setup with Prisma UI. Magelight UI, QuickLoot IE, TweenMenu
+  Overhaul, Missives, Crash Logger and a controller are not tested there.
+- Windows user names with unusual letters: on some PCs, versions up to 1.10.0 switched themselves off, because the
+  Windows user name, or the path to the Documents folder, has letters the PC's language setting doesn't cover (a Russian,
+  Polish or Chinese name on an English Windows, for example). It should work since 1.15.0, but I can't test it on such a
+  PC. If J still opens the game's own journal and no notification boxes show, please report it. Until then this Windows
+  setting gets around it: press Win+R, type intl.cpl, open the Administrative tab, click "Change system locale...", tick
+  "Beta: Use Unicode UTF-8 for worldwide language support" and restart. It is for the whole PC, and some older programs
+  can show wrong letters with it.
+- Magelight UI: for a few seconds after a save has loaded, notifications can show as the game's own text.
+  In some setups the mouse cursor gets faster each time a window opens, and it can freeze with a Japanese keyboard
+  (IME). Both come from Magelight UI itself.
+- Part of the READY tag reads the quest's own text and understands only English.
+
 Installation
 ------------
 With a mod manager (recommended): install this archive. The installer asks one or two questions:
@@ -191,15 +213,6 @@ Updating: install over the older version. What you set on the Settings page and 
 QuestSearchOverlay.ini by hand, keep a copy: the new file takes its place.
 
 Settings: open the overlay, then the Settings button, or edit SKSE/Plugins/QuestSearchOverlay.ini.
-
-Known issue
------------
-On some PCs, versions up to 1.10.0 switch themselves off: the Windows user name, or the path to the Documents folder,
-has letters the PC's language setting doesn't cover (a Russian, Polish or Chinese name on an English Windows, for
-example). 1.15.0 should fix this, but I can't test it on such a PC. If J still opens the game's own journal and no
-notification boxes show, please report it. Until then this Windows setting gets around it: press Win+R, type intl.cpl,
-open the Administrative tab, click "Change system locale...", tick "Beta: Use Unicode UTF-8 for worldwide language
-support" and restart. It is for the whole PC, and some older programs can show wrong letters with it.
 
 Reporting a bug
 ---------------
@@ -266,3 +279,4 @@ Thanks to the players whose bug reports and ideas made this mod better:
 - Ma7ice: asked for notification boxes over menus (Over menu style, added in 1.5.0).
 - Thegiri: asked for Magelight UI support (added in 1.9.0).
 - nazarethblood: asked for Magelight UI support (added in 1.9.0).
+- pepekochan and issam1979: asked for Skyrim 1.5.97 support (added in 1.17.0).

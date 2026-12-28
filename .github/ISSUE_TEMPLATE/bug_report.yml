@@ -5,8 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! The logs below answer most questions straight away, so please attach them.
-        Issues are public: you may want to replace your Windows user name in the log's file paths before attaching.
+        Thanks for reporting! The easiest way: in the game, open Settings > Help and click "Create bug report". It makes one
+        .zip with the logs and takes your Windows user name and your characters' names out. Attach it under Logs.
+        Issues are public: look through the .zip before you attach it, a name can still be in it.
 
   - type: input
     id: qsno-version
@@ -14,9 +15,9 @@ body:
       label: QSNO version from the log
       description: >
         The first line of Documents\My Games\Skyrim Special Edition\SKSE\QuestSearchOverlay.log, for example
-        "Quest Search and Notification Overlay 1.3.3 loading (game 1-6-1170-0 ...)". This shows the version that
+        "Quest Search and Notification Overlay 1.17.0 loading (game 1-6-1170-0 ...)". This shows the version that
         actually loaded, which can differ from the one you downloaded.
-      placeholder: Quest Search and Notification Overlay 1.3.3 loading (game 1-6-1170-0; ...)
+      placeholder: Quest Search and Notification Overlay 1.17.0 loading (game 1-6-1170-0; ...)
     validations:
       required: true
 
@@ -25,6 +26,7 @@ body:
     attributes:
       label: Skyrim version
       options:
+        - "1.5.97"
         - "1.6.1170"
         - "1.7.104 (newest Steam)"
         - Other / not sure
@@ -64,7 +66,8 @@ body:
     attributes:
       label: Logs
       description: >
-        Drag the files in here, right after the problem happened (the game overwrites them on the next launch).
-        QuestSearchOverlay.log is in Documents\My Games\Skyrim Special Edition\SKSE. If another mod is involved,
+        Drag the .zip from "Create bug report" in here. No .zip? Then drag in the logs themselves, right after the problem
+        happened (the game overwrites them after a launch or two). QuestSearchOverlay.log is in Documents\My Games\Skyrim Special Edition\SKSE. If another mod is involved,
         its log from the same folder helps too. A crash log (Crash Logger) is welcome for crashes.
-      placeholder: Drop QuestSearchOverlay.log here.
+      placeholder: Drop the .zip or QuestSearchOverlay.log here.
+

@@ -1,4 +1,4 @@
-Quest Search and Notification Overlay 1.17.0
+Quest Search and Notification Overlay 1.19.0
 ===========================================
 
 Description
@@ -13,6 +13,12 @@ Main features
   Esc (or B on a controller) clears the search first; the next Esc closes the overlay. New in 1.7.0 (Settings >
   Quest list > Search): "Esc clears text" (on by default; off = Esc closes at once) and "Text stays in Search when
   window closes" (off by default: the search box is empty every time you open the window).
+- Your own notes (new in 1.19.0): press N on a quest, or click the box under "My note", and type up to 500 characters.
+  Enter starts a new line. Esc or Tab saves and leaves the box, and clicking elsewhere saves too. Empty the box to delete
+  the note. The quest gets a NOTE tag in the list, and the search finds the words in your notes. Notes are saved with your
+  game, like pins. When a quest is done, you can still read its note until you load a save or quit the game; then it is
+  gone. Writing needs a keyboard; with a controller you can read your notes. If you made N your open key, it closes the
+  window: click the box instead. The window is wider now, so the note fits beside the quest's text.
 - Tabs: Pinned, Nearby, Ready, Main, Side, Misc, Completed, Hidden, Notifications, plus System and General Stats, which open
   the game's own journal on that tab.
 - Keyboard, mouse or controller. A ring moves with the arrow keys or the D-pad: left to the tabs, right into the
@@ -57,6 +63,8 @@ Main features
 - Close button (new in 1.15.0): beside Settings, for the mouse, the keyboard and the controller.
 - Help on every button (new in 1.15.0): rest the mouse on a button or tab to read what it does. "More below" shows when a
   list or a text goes on further down, and right-click on Sort goes back one order.
+- Search in the Settings (new in 1.19.0): the box above the tabs finds settings from every tab, by their name or by the
+  text behind the "?". You change them right in the results.
 - Settings explanations (changed in 1.9.0): point at a row with a "?", or move the ring to it, and its explanation
   shows beside it.
 - Open key (new in 1.7.0): Settings > Quest list > Journal key. With "Match vanilla keybind for journal" on (the
@@ -169,13 +177,15 @@ Compatibility
   The Quest Journal Limit Bug Fixer brings those quests back. Tested alongside it in LoreRim (0.2.1).
 - Crash Logger - With it, the crash notice can show and the bug report includes the newest crash logs. Without it,
   there is no crash notice and the report holds the logs only.
-- No plugin (.esp). Safe to add or remove mid-playthrough. Pins and hidden quests are kept in the SKSE co-save (the
+- No plugin (.esp). Safe to add or remove mid-playthrough. Pins, hidden quests and notes are kept in the SKSE co-save (the
   .skse file next to each save); after removal they are simply ignored.
 
 Known issues
 ------------
 - Bug reports: look through a report before you share it. A character you last played before 1.17.0 in another Mod
   Organizer profile can still be named in it, and a crash log can show a name that is part of some other folder's path.
+- Notes: if you go back to an older version of this mod and save, that save loses its notes. A few repeatable quests can
+  keep an old note when they start again without having been finished.
 - Skyrim 1.5.97 is tested only by script, in a small setup with Prisma UI. Magelight UI, QuickLoot IE, TweenMenu
   Overhaul, Missives, Crash Logger and a controller are not tested there.
 - Windows user names with unusual letters: on some PCs, versions up to 1.10.0 switched themselves off, because the

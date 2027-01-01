@@ -1,4 +1,4 @@
-Quest Search and Notification Overlay 1.19.0
+Quest Search and Notification Overlay 1.20.0
 ===========================================
 
 Description
@@ -22,7 +22,8 @@ Main features
 - Tabs: Pinned, Nearby, Ready, Main, Side, Misc, Completed, Hidden, Notifications, plus System and General Stats, which open
   the game's own journal on that tab.
 - Keyboard, mouse or controller. A ring moves with the arrow keys or the D-pad: left to the tabs, right into the
-  details, up to the buttons and the search box. Enter (or A) presses. Hover a quest with the mouse to preview it.
+  details, up to the buttons and the search box. From a quest's buttons or your note, Up goes to the search box (new in
+  1.20.0). Enter (or A) presses. Hover a quest with the mouse to preview it.
 - W, A, S and D move the ring too (new in 1.7.0), like the arrow keys. In the search box they type letters. Can be
   switched off (Settings > Quest list > "W, A, S, D move too").
 - Changed in 1.7.0: Enter in the search box now takes you to the quest list. Press Enter there to track a quest. Before,
@@ -126,7 +127,7 @@ Requirements
 - One of these two mods, which draw the overlay and the boxes (new in 1.9.0: it can be either one):
   - Prisma UI: 1.4.1 or newer on 1.6.1170; 1.5.0 or newer on 1.7.104 (tested with 1.4.1 and 1.5.1);
     on 1.5.97 only 1.5.1 is tested, or
-  - Magelight UI: 1.10.0 or newer (tested with 1.11.0; not tested on 1.5.97).
+  - Magelight UI: 1.10.0 or newer (tested with 1.11.0).
   With Prisma UI you also need Media Keys Fix SKSE: without it the arrow keys and typing don't work in the overlay. On
   1.7.104 you need 1.0.2 or newer (tested with 1.0.1 on 1.6.1170, and 1.0.2 on 1.5.97 and 1.7.104).
   With both installed, you choose: in the installer, or in game under Settings > Display > UI mod (then restart the
@@ -168,6 +169,8 @@ Compatibility
   want it. The key is shown in SkyUI's own button bar at the bottom. Without it, those menus stay as they are.
 - QuickLoot IE - With it, the names of quest items are coloured in its loot window. Works with version 4.1 or newer, and
   with the older 3.4 (LoreRim has 3.4.1). With another version the names stay as they are, and the Settings page says so.
+  With Magelight UI, its window stays open while a notification box is on screen (fixed in 1.20.0; one exception under
+  Known issues).
 - dMenu - Its own key still works while the overlay is open, so dMenu opens on top of it. LoreRim has that key on Page
   Down, which also pages through the quest list. If it gets in your way, pick another key for dMenu in its settings
   file.
@@ -186,7 +189,7 @@ Known issues
   Organizer profile can still be named in it, and a crash log can show a name that is part of some other folder's path.
 - Notes: if you go back to an older version of this mod and save, that save loses its notes. A few repeatable quests can
   keep an old note when they start again without having been finished.
-- Skyrim 1.5.97 is tested only by script, in a small setup with Prisma UI. Magelight UI, QuickLoot IE, TweenMenu
+- Skyrim 1.5.97 is tested only by script, in a small setup. QuickLoot IE, TweenMenu
   Overhaul, Missives, Crash Logger and a controller are not tested there.
 - Windows user names with unusual letters: on some PCs, versions up to 1.10.0 switched themselves off, because the
   Windows user name, or the path to the Documents folder, has letters the PC's language setting doesn't cover (a Russian,
@@ -198,6 +201,10 @@ Known issues
 - Magelight UI: for a few seconds after a save has loaded, notifications can show as the game's own text.
   In some setups the mouse cursor gets faster each time a window opens, and it can freeze with a Japanese keyboard
   (IME). Both come from Magelight UI itself.
+- Magelight UI together with QuickLoot IE and something that makes extra frames (NVIDIA Smooth Motion, Skyrim Upscaler, or
+  another mod that uses NVIDIA Streamline): QuickLoot IE's window can still go away while a notification box is on
+  screen. To get around it, add "MagelightOverlay" to "menuWhitelist" in SKSE/Plugins/QuickLootIE.json (QuickLoot IE
+  3.1.0 or newer).
 - Part of the READY tag reads the quest's own text and understands only English.
 
 Installation
@@ -290,3 +297,4 @@ Thanks to the players whose bug reports and ideas made this mod better:
 - Thegiri: asked for Magelight UI support (added in 1.9.0).
 - nazarethblood: asked for Magelight UI support (added in 1.9.0).
 - pepekochan and issam1979: asked for Skyrim 1.5.97 support (added in 1.17.0).
+- tom669: QuickLoot IE's window going away while a notification box was on screen, with Magelight UI (fixed in 1.20.0).

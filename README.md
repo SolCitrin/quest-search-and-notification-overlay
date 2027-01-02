@@ -1,4 +1,4 @@
-Quest Search and Notification Overlay 1.20.0
+Quest Search and Notification Overlay 1.20.1
 ===========================================
 
 Description
@@ -298,3 +298,4 @@ Thanks to the players whose bug reports and ideas made this mod better:
 - nazarethblood: asked for Magelight UI support (added in 1.9.0).
 - pepekochan and issam1979: asked for Skyrim 1.5.97 support (added in 1.17.0).
 - tom669: QuickLoot IE's window going away while a notification box was on screen, with Magelight UI (fixed in 1.20.0).
+- kmichailg: the journal text of IntelEngine's quests was missing (fixed in 1.20.1).
